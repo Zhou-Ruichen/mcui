@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -33,7 +34,7 @@ func (s *InboundService) preflightPort(ctx context.Context, id uint, in InboundI
 		if in.CoreType == "" {
 			in.CoreType = old.CoreType
 		}
-		if in.Listen == "" {
+		if strings.TrimSpace(in.Listen) == "" {
 			in.Listen = old.Listen
 		}
 		if len(in.Settings) == 0 {
@@ -72,6 +73,50 @@ func (s *InboundService) preflightPort(ctx context.Context, id uint, in InboundI
 	if err := s.checkPortConflicts(in, id); err != nil {
 		return err
 	}
+	wanted := inboundSockets(in)
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	probe := func(req proto.InboundPortProbe, first, last int) error {
+		if first > last || (!req.TCP && !req.UDP) {
+			return nil
+		}
+		req.Start, req.End = first, last
+		result, err := s.probePort(probeCtx, in.NodeID, req)
+		if err == nil && result.Conflict != "" {
+			return fmt.Errorf("节点 #%d 监听端口已被占用，未保存入站 / inbound port in use: %s", in.NodeID, result.Conflict)
+		}
+		return ctx.Err()
+	}
+	if old.Enable && in.NodeID == old.NodeID {
+		a, b, err := inboundPortRange(old.CoreType, old.Port, []byte(old.Settings), []byte(old.StreamSettings))
+		if err == nil && start <= b && a <= end {
+			previous := inboundSockets(InboundInput{
+				CoreType: old.CoreType, Protocol: old.Protocol, Listen: old.Listen,
+				Settings: []byte(old.Settings), StreamSettings: []byte(old.StreamSettings),
+			})
+			// Two distinct concrete IPs cannot be the same binding. Be
+			// conservative with wildcards and non-IP listeners.
+			x, y := net.ParseIP(previous.Listen), net.ParseIP(wanted.Listen)
+			if x != nil && y != nil && !x.IsUnspecified() && !y.IsUnspecified() && !x.Equal(y) {
+				return probe(wanted, start, end)
+			}
+			if err := probe(wanted, start, a-1); err != nil {
+				return err
+			}
+			// In the overlap, skip only networks already in use by this inbound.
+			added := wanted
+			added.TCP = wanted.TCP && !previous.TCP
+			added.UDP = wanted.UDP && !previous.UDP
+			if err := probe(added, max(start, a), min(end, b)); err != nil {
+				return err
+			}
+			return probe(wanted, b+1, end)
+		}
+	}
+	return probe(wanted, start, end)
+}
+
+func inboundSockets(in InboundInput) proto.InboundPortProbe {
 	var settings struct {
 		Network string
 		UDP     bool
@@ -90,28 +135,5 @@ func (s *InboundService) preflightPort(ctx context.Context, id uint, in InboundI
 	if in.CoreType == proto.CoreMita {
 		listen = ""
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	probe := func(first, last int) error {
-		if first > last {
-			return nil
-		}
-		result, err := s.probePort(probeCtx, in.NodeID, proto.InboundPortProbe{Listen: listen, Start: first, End: last, TCP: tcp, UDP: udp})
-		if err == nil && result.Conflict != "" {
-			return fmt.Errorf("节点 #%d 监听端口已被占用，未保存入站 / inbound port in use: %s", in.NodeID, result.Conflict)
-		}
-		return ctx.Err()
-	}
-	if old.Enable && in.NodeID == old.NodeID {
-		// Do not probe sockets that may belong to this very inbound. When
-		// widening a range, still check both newly exposed ends.
-		a, b, err := inboundPortRange(old.CoreType, old.Port, []byte(old.Settings), []byte(old.StreamSettings))
-		if err == nil && start <= b && a <= end {
-			if err := probe(start, a-1); err != nil {
-				return err
-			}
-			return probe(b+1, end)
-		}
-	}
-	return probe(start, end)
+	return proto.InboundPortProbe{Listen: listen, TCP: tcp, UDP: udp}
 }
