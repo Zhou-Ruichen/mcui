@@ -214,17 +214,20 @@ func NewProfileNamer(opts model.SubscriptionOptions) func(name, region string) s
 		}
 	}
 	return func(name, region string) string {
-		prefix := basePrefix
-		if opts.AddFlag && isRegionCode(region) {
-			const indicatorA = '\U0001F1E6'
-			prefix = string(indicatorA+rune(region[0]-'A')) + string(indicatorA+rune(region[1]-'A')) + " " + prefix
-		}
 		// Bound both inputs before expanding capture references, not just the final name.
 		name = profileText(name, maxProfileNameBytes)
 		for _, rule := range compiled {
 			renamed := profileText(rule.re.ReplaceAllString(name, rule.replacement), maxProfileNameBytes)
 			if strings.TrimSpace(renamed) != "" {
 				name = renamed
+			}
+		}
+		prefix := basePrefix
+		if opts.AddFlag && isRegionCode(region) {
+			const indicatorA = '\U0001F1E6'
+			flag := string(indicatorA+rune(region[0]-'A')) + string(indicatorA+rune(region[1]-'A'))
+			if !strings.Contains(prefix+name+suffix, flag) {
+				prefix = flag + " " + prefix
 			}
 		}
 		return prefix + profileText(name, maxProfileNameBytes-len(prefix)-len(suffix)) + suffix

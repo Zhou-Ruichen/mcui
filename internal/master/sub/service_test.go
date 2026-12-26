@@ -109,7 +109,7 @@ func TestBuildBySubID_IncludesNodeMetadata(t *testing.T) {
 	if bundle.LinkItems[1].NodeName != "tokyo-01" || bundle.LinkItems[1].NodeID != nodeB.ID || bundle.LinkItems[1].InboundID != ibB.ID {
 		t.Fatalf("unexpected second item: %+v", bundle.LinkItems[1])
 	}
-	if bundle.LinkItems[1].InboundRemark != "Trojan-8443" || bundle.LinkItems[1].Port != 8443 || bundle.LinkItems[1].Link != bundle.Links[1] {
+	if bundle.LinkItems[1].InboundRemark != "[IPv6] Trojan-8443" || bundle.LinkItems[1].Port != 8443 || bundle.LinkItems[1].Link != bundle.Links[1] {
 		t.Fatalf("unexpected second item fields: %+v", bundle.LinkItems[1])
 	}
 	if !strings.Contains(bundle.LinkItems[1].Link, "@[2001:db8::8]:8443") {
@@ -119,15 +119,44 @@ func TestBuildBySubID_IncludesNodeMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse second share link: %v", err)
 	}
-	if parsedLink.Fragment != "[IPv6] tokyo-01-Trojan-8443-alice@example.com" {
+	if parsedLink.Fragment != "[IPv6] Trojan-8443-alice@example.com" {
 		t.Fatalf("unexpected IPv6 share link name: %q", parsedLink.Fragment)
 	}
-	for _, want := range []string{"- name: '[IPv6] tokyo-01-Trojan-8443-alice@example.com'", "type: trojan", "server: '2001:db8::8'", "port: 8443", "password: 'secret'"} {
+	for _, want := range []string{"- name: '[IPv6] Trojan-8443-alice@example.com'", "type: trojan", "server: '2001:db8::8'", "port: 8443", "password: 'secret'"} {
 		if !strings.Contains(bundle.LinkItems[1].ClashConfig, want) {
 			t.Fatalf("second ClashConfig missing %q:\n%s", want, bundle.LinkItems[1].ClashConfig)
 		}
 	}
-	if err := gdb.Model(&ibB).Updates(map[string]any{"remark": ibA.Remark, "connect_ip_family": "ipv4"}).Error; err != nil {
+	for _, follow := range []bool{false, true} {
+		profile := model.SubscriptionProfile{Name: "flags", ClientID: cl.ID, FollowClient: follow, Options: model.SubscriptionOptions{AddFlag: true}}
+		if !follow {
+			profile.InboundIDs = []uint{ibB.ID}
+		}
+		draft, err := svc.BuildDraft(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "🇯🇵 " + parsedLink.Fragment
+		last := len(draft.Links) - 1
+		if last < 0 || draft.Preview.Rows[last].Name != want || draft.LinkItems[last].InboundRemark != want || !strings.Contains(draft.LinkItems[last].ClashConfig, want) {
+			t.Fatalf("follow=%v: flag missing in preview or Clash: %+v", follow, draft.Preview.Rows)
+		}
+		if u, err := url.Parse(draft.Links[last]); err != nil || u.Fragment != want {
+			t.Fatalf("follow=%v: inconsistent share link: %v, %v", follow, u, err)
+		}
+		profile.Options.Regions = []string{"JP"}
+		if filtered, err := svc.BuildDraft(profile); err != nil || len(filtered.Links) != 0 {
+			t.Fatalf("flag inference must not change region filtering: %+v, %v", filtered, err)
+		}
+	}
+	if err := gdb.Model(&ibB).Update("remark", ibA.Remark).Error; err != nil {
+		t.Fatal(err)
+	}
+	withSuffix, err := svc.BuildPreviewBySubID(cl.SubID, true)
+	if err != nil || withSuffix.Preview.Rows[1].Name != "[IPv6] Reality-443-alice@example.com - tokyo-01" {
+		t.Fatalf("expected exactly one requested node suffix: %+v, %v", withSuffix, err)
+	}
+	if err := gdb.Model(&ibB).Update("connect_ip_family", "ipv4").Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, withNode := range []bool{false, true} {

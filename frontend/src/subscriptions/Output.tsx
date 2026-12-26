@@ -114,7 +114,7 @@ function Results({ preview, format }: { preview: PreviewResponse['preview']; for
   </div>;
 }
 
-function PreviewContent({ data, format, routing }: { data: PreviewResponse; format: Format; routing: boolean }) {
+function PreviewContent({ data, format, routing, addFlag }: { data: PreviewResponse; format: Format; routing: boolean; addFlag: boolean }) {
   const { tx } = useI18n();
   const { output, preview } = data;
   const notices = {
@@ -122,7 +122,9 @@ function PreviewContent({ data, format, routing }: { data: PreviewResponse; form
     expired: tx('客户端已过期', 'Client expired'), exhausted: tx('流量已用尽', 'Quota exhausted'),
   };
   const rows = preview.rows ?? [];
-  const included = rows.filter(row => row[format] === 'included').length;
+  const exported = rows.filter(row => row[format] === 'included');
+  const included = exported.length;
+  const flagged = addFlag ? exported.filter(row => /\p{Regional_Indicator}{2}/u.test(row.name)).length : 0;
   // The server emits these top-level sections after proxies. Only use exact
   // section boundaries; never fall back to showing node credentials here.
   const start = format === 'clash' ? output.indexOf('\nproxy-groups:\n') : -1;
@@ -137,6 +139,9 @@ function PreviewContent({ data, format, routing }: { data: PreviewResponse; form
     <div className="mcui-inline-row" aria-live="polite">
       <Tag color={preview.status === 'active' ? 'success' : 'warning'}>{notices[preview.status] ?? preview.status}</Tag>
       <strong>{tx(`已输出 ${included} / ${rows.length} 条`, `${included} / ${rows.length} included`)}</strong>
+      {addFlag && included > 0 && <Tag color={flagged ? 'blue' : 'warning'}>
+        {tx(`含地区旗帜 ${flagged} / ${included} · 见节点检查`, `With flags: ${flagged} / ${included} · See Node check`)}
+      </Tag>}
       {!included && <Tag color="warning">{tx('该格式无可用节点', 'No nodes in this format')}</Tag>}
     </div>
     <Tabs defaultActiveKey={routing && sections.length ? 'routing' : 'output'} items={[
@@ -175,7 +180,7 @@ export function PreviewModal({ draft, initialFormat, onClose }: {
           <Alert type="error" showIcon title={tx('无法生成预览', 'Could not generate preview')} description={error?.message} />
         ) : <>
           {data.output && <div className="sub-meta">{tx('预览可能包含真实客户端凭据，请勿公开。', 'This preview may contain real client credentials. Keep it private.')}</div>}
-          <PreviewContent key={format} data={data} format={format} routing={hasClashOptions(draft.options)} />
+          <PreviewContent key={format} data={data} format={format} routing={hasClashOptions(draft.options)} addFlag={draft.options.addFlag} />
         </>}
       </div>
     </Modal>

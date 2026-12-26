@@ -1,6 +1,7 @@
 package sub
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -117,6 +118,16 @@ func TestHostRuleExpansionAndOrdering(t *testing.T) {
 		rows[3].Raw != "included" || rows[3].Clash != "excluded" || rows[3].Singbox != "excluded" {
 		t.Fatalf("unexpected preview of expanded hosts: %+v", rows)
 	}
+	for i, label := range []string{"CF-CDN #1", "[IPv6] CF-CDN #2", "CF-CDN #3", "Relay-RawOnly"} {
+		want := label + "-" + cl.Email
+		u, err := url.Parse(bundle.Links[i])
+		if err != nil || u.Fragment != want || rows[i].Name != want || bundle.LinkItems[i].InboundRemark != label {
+			t.Fatalf("incorrect Host label at %d: %s, %+v", i, bundle.Links[i], rows[i])
+		}
+		if i < 3 && (!strings.Contains(clashYAML, want) || bundle.SingboxItems[i]["tag"] != want) {
+			t.Fatalf("inconsistent Clash or sing-box label for %q", want)
+		}
+	}
 	if bundle.Preview != nil || bundle.RawB64 != withPreview.RawB64 || clashYAML != BuildClashYAML(withPreview, nil) {
 		t.Fatal("preview must not change subscription content")
 	}
@@ -128,5 +139,14 @@ func TestHostRuleExpansionAndOrdering(t *testing.T) {
 	htmlEN, err := RenderSubscriptionHTMLWithLang(infoEN, "en")
 	if err != nil || !strings.Contains(string(htmlEN), "Available Nodes") {
 		t.Fatalf("expected English subscription HTML page, err=%v", err)
+	}
+
+	if err := gdb.Model(&model.InboundHostRule{}).Where("inbound_id = ? AND sort_order = 0", ib.ID).
+		Updates(map[string]any{"remark": "[IPv6] Edge", "address": "2001:db8::2"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	updated, err := svc.BuildPreviewBySubID(cl.SubID, false)
+	if err != nil || updated.Preview.Rows[0].Name != "[IPv6] Edge-bob@example.com" {
+		t.Fatalf("unexpected label for manually prefixed bare IPv6: %+v, %v", updated, err)
 	}
 }

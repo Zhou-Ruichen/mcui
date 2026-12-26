@@ -170,7 +170,9 @@ function OptionsEditor({ options, onChange, catalog }: {
           { value: 'protocol', label: tx('协议', 'Protocol') },
         ]} />
       </Form.Item>
-      <Form.Item label={tx('添加地区旗帜', 'Add region flag')} htmlFor="sc-flag">
+      <Form.Item label={tx('添加地区旗帜', 'Add region flag')} htmlFor="sc-flag"
+        extra={tx('优先使用分组或外部节点的地区码，否则按备注、节点资产地区和节点名识别。无法识别时不加旗帜。',
+          'Uses the group or external region first, then remarks, asset region and node name. Unknown regions get no flag.')}>
         <Switch id="sc-flag" checked={options.addFlag} onChange={addFlag => onChange({ addFlag })} />
       </Form.Item>
     </div>

@@ -203,9 +203,21 @@ func (s *Service) buildForClient(cl model.Client, appendNode bool, preview *Subs
 			usedNames[name] = true
 		}
 	}
-	appendEntry := func(node model.Node, ib model.Inbound, host, flow, displayRemark, remark string, exclude map[string]bool) {
+	appendEntry := func(node model.Node, ib model.Inbound, host, flow, displayRemark string, ipv6, customRemark bool, exclude map[string]bool) {
+		if ipv6 && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(displayRemark)), "[ipv6]") {
+			displayRemark = "[IPv6] " + displayRemark
+		}
+		remark := displayRemark + "-" + cl.Email
+		if appendNode && !customRemark && remarkCounts[ib.Remark] > 1 {
+			remark += " - " + node.Name
+		}
 		if rename != nil {
-			remark = rename(remark, regions[ib.ID])
+			region := regions[ib.ID]
+			if plan.options.AddFlag && region == "" {
+				// Infer only from node metadata, never the attached client email.
+				region = localFlagRegion(displayRemark, ib.Remark, node)
+			}
+			remark = rename(remark, region)
 		}
 		base := remark
 		for suffix := 0; usedNames[remark] || usedNames[remark+" (ShadowTLS)"]; suffix++ {
@@ -279,7 +291,7 @@ func (s *Service) buildForClient(cl model.Client, appendNode bool, preview *Subs
 
 	for i, entry := range entries {
 		if entry.remote != nil {
-			bundle.appendRemote(entry, i, rename, usedNames)
+			bundle.appendRemote(entry, i, rename, plan.options.AddFlag, usedNames)
 			continue
 		}
 		ib := *entry.inbound
@@ -331,11 +343,8 @@ func (s *Service) buildForClient(cl model.Client, appendNode bool, preview *Subs
 							effIb.Settings = clearMieruPortRange(effIb.Settings)
 						}
 					}
-					remark := displayRemark + "-" + cl.Email
-					if appendNode && remarkCounts[ib.Remark] > 1 && strings.TrimSpace(rule.Remark) == "" {
-						remark += " - " + node.Name
-					}
-					appendEntry(node, effIb, effHost, flow, displayRemark, remark, exclude)
+					// formatURLHost brackets only IPv6 literals. A rule can mix both families.
+					appendEntry(node, effIb, effHost, flow, displayRemark, strings.HasPrefix(effHost, "["), strings.TrimSpace(rule.Remark) != "", exclude)
 				}
 			}
 			continue
@@ -350,14 +359,7 @@ func (s *Service) buildForClient(cl model.Client, appendNode bool, preview *Subs
 			preview.skip(ib, node.Name, "", "missing_address")
 			continue
 		}
-		remark := fmt.Sprintf("%s-%s", ib.Remark, cl.Email)
-		if family == "ipv6" {
-			remark = fmt.Sprintf("[IPv6] %s-%s-%s", node.Name, ib.Remark, cl.Email)
-		}
-		if appendNode && remarkCounts[ib.Remark] > 1 {
-			remark += " - " + node.Name
-		}
-		appendEntry(node, ib, host, flow, ib.Remark, remark, nil)
+		appendEntry(node, ib, host, flow, ib.Remark, family == "ipv6", false, nil)
 	}
 
 	joined := strings.Join(bundle.Links, "\n")

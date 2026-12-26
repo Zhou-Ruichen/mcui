@@ -145,6 +145,7 @@ export default function SubscriptionModal({ client, subscriptionURL, onClose }: 
   const [suffix, setSuffix] = useState(false);
   const [format, setFormat] = useState<Format | 'auto'>('auto');
   const [search, setSearch] = useState('');
+  const [linkSearch, setLinkSearch] = useState('');
   const [omissions, setOmissions] = useState(false);
   const [tab, setTab] = useState('links');
   const profiles = useDefaultProfiles();
@@ -180,6 +181,12 @@ export default function SubscriptionModal({ client, subscriptionURL, onClose }: 
   const selectedCount = format === 'auto' ? null : count(format);
   // A sing-box-only entry has no exportable per-node text. Never offer an empty copy button.
   const links = (data?.linkItems ?? []).filter(item => item.link || item.clashConfig || item.yamabikoConfig);
+  const linkQuery = linkSearch.trim().toLowerCase();
+  const matchingLinks = linkQuery ? links.filter(item => [
+    item.inboundRemark, item.nodeName, item.coreType, item.protocol, formatProtocolLabel(item.protocol || ''),
+    item.port > 0 ? `:${item.port}` : '', inboundLabel(item.inboundId, tx, item.externalId),
+  ].join(' ').toLowerCase().includes(linkQuery)) : links;
+  const linkSearchLabel = tx('搜索节点名、备注、协议、端口或入站 ID', 'Search node, remark, protocol, port or inbound ID');
   const notices = {
     active: profiles.isSuccess && !profile && !client.inboundIds?.length
       ? tx('尚未绑定入站，请先编辑客户端并分配入站。', 'Edit the client and assign inbounds first.')
@@ -228,11 +235,16 @@ export default function SubscriptionModal({ client, subscriptionURL, onClose }: 
         <Tabs activeKey={!rows.length ? 'links' : links.length ? tab : 'preview'} onChange={setTab} items={[
           { key: 'links', label: tx(`单节点分享 (${links.length})`, `Node links (${links.length})`), disabled: !links.length, children: (
             <div className="sub-rows">
-              {links.some(item => item.yamabikoConfig) && (
+              <Input allowClear prefix={<SearchOutlined />} value={linkSearch} onChange={e => setLinkSearch(e.target.value)}
+                placeholder={linkSearchLabel} aria-label={linkSearchLabel} />
+              {linkQuery && <div className="sub-counts" aria-live="polite">
+                <span>{tx(`显示 ${matchingLinks.length} / ${links.length} 条`, `Showing ${matchingLinks.length} / ${links.length}`)}</span>
+              </div>}
+              {matchingLinks.some(item => item.yamabikoConfig) && (
                 <Alert type="info" showIcon title={tx('首次使用请下载 Yamabiko TOML。tsubasa:// 不含隧道地址和 FEC 设置。',
                   'Download Yamabiko TOML for first use. tsubasa:// omits tunnel addresses and FEC settings.')} />
               )}
-              <PagedRows rows={links} render={(item, i) => <NodeLink key={`${item.inboundId}-${i}`} item={item} />} />
+              <PagedRows key={linkQuery} rows={matchingLinks} render={(item, i) => <NodeLink key={`${item.inboundId}-${i}`} item={item} />} />
             </div>
           ) },
           { key: 'preview', label: tx('格式对比', 'Formats'), disabled: !rows.length, children: (

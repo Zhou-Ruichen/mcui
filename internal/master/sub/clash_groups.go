@@ -31,8 +31,12 @@ func (n routingNode) regionCode() string {
 	if isRegionCode(n.region) {
 		return n.region
 	}
+	return inferRegion(n.name)
+}
+
+func inferRegion(name string) string {
 	for _, region := range commonRegions {
-		if region.pattern.MatchString(n.name) {
+		if region.pattern.MatchString(name) {
 			return region.code
 		}
 	}

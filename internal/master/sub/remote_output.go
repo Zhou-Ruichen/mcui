@@ -78,13 +78,17 @@ func remoteClashConfig(fields map[string]any, name string) string {
 	return b.String()
 }
 
-func (b *SubscriptionBundle) appendRemote(entry selectedEntry, index int, rename func(string, string) string, used map[string]bool) {
+func (b *SubscriptionBundle) appendRemote(entry selectedEntry, index int, rename func(string, string) string, addFlag bool, used map[string]bool) {
 	e := entry.remote
 	display := e.Name
 	if entry.externalID != 0 {
 		display = entry.source
 	}
-	base := rename(display, entry.region)
+	region := entry.region
+	if addFlag && region == "" {
+		region = flagRegion(display)
+	}
+	base := rename(display, region)
 	name := base
 	for n := index + 1; used[name] || used[name+" (ShadowTLS)"]; n++ {
 		name = fmt.Sprintf("%s [remote-%d]", base, n)
