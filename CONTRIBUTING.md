@@ -74,12 +74,14 @@ mcui/
 `internal/master/dist/embed.go` 使用 `//go:embed all:*` 嵌入前端构建产物。`.gitignore` 会忽略 `internal/master/dist/*`（仅保留 `.gitkeep` 和 `embed.go`），因此刚克隆仓库时若直接运行 `go test` 或 `go build ./cmd/master`，必须先准备静态文件或占位桩：
 
 ```bash
-# 方式一：仅生成轻量级 HTML 占位桩（适合纯后端开发与跑 Go 单测）
+# 方式一：仅生成轻量级 HTML 占位桩（适合不依赖 SPA 资源的后端单测）
 make dist-stub
 
 # 方式二：完整构建前端并静态编译 bin/mcui-master 与 bin/mcui-agent
 make build
 ```
+
+运行全量 Go 测试或 `TestSPARoutingFallbackAndBoundaries` 前请执行 `make build-frontend`，HTML 占位桩不含所需的 JS 分块。`pnpm run build` 写入新产物后会清理 `internal/master/dist/assets/` 中本次构建不再使用的带哈希 JS/CSS，避免增量构建把旧资源一起嵌入 Master。不要直接清空 `internal/master/dist/`，其中包含受版本控制的 `embed.go`。
 
 ### 前后端热更新联调
 

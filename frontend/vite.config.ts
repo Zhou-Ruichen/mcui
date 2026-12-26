@@ -1,3 +1,5 @@
+import { readdirSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -8,7 +10,24 @@ export default defineConfig({
   experimental: {
     renderBuiltUrl: (_file, { hostType }) => ({ relative: hostType === 'js' }),
   },
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'mcui-prune-stale-chunks',
+      apply: 'build',
+      // dist also contains embed.go, so Vite cannot empty it. Only prune old
+      // hashed chunks after the new bundle has been written successfully.
+      writeBundle({ dir }, bundle) {
+        if (!dir || !Object.keys(bundle).some(name => name.startsWith('assets/'))) return;
+        const assets = join(dir, 'assets');
+        for (const file of readdirSync(assets, { withFileTypes: true })) {
+          if (file.isFile() && /-[\w-]{8}\.(js|css)$/.test(file.name) && !(`assets/${file.name}` in bundle)) {
+            unlinkSync(join(assets, file.name));
+          }
+        }
+      },
+    },
+  ],
   build: {
     outDir: '../internal/master/dist',
     emptyOutDir: false,
