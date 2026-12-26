@@ -377,9 +377,10 @@ func validClashProxy(protocol string, fields map[string]any, node *yaml.Node) bo
 		if _, _, err := mieru.ParsePortRange(span, 0); err != nil || supplied("port") {
 			return false
 		}
-	case (protocol == "hysteria" || protocol == "hysteria2") && !supplied("port"):
+	case (protocol == "hysteria" || protocol == "hysteria2") && supplied("ports"):
+		// A valid base port must not mask invalid or filtered hopping options.
 		ports, _ := fields["ports"].(string)
-		if !validHysteriaPorts(ports, protocol == "hysteria2") {
+		if !validHysteriaPorts(ports, protocol == "hysteria2") || (supplied("port") && (port < 1 || port > 65535)) {
 			return false
 		}
 	case port < 1 || port > 65535:

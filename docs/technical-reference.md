@@ -493,7 +493,7 @@ prepend-rules:
   - Xray `v26.7.11` 至 `v26.9.8` 在未设置 `minClientVer` 时会默认拒绝 Mihomo 的 `1.8.2` 客户端版本标记。上述 ML-KEM 选项不能绕过此版本限制；遇到该组合时需升级服务端或调整服务端的 `minClientVer`。
   - 以 Mihomo v1.19.36 为兼容性参考，旧内核可能不支持上述组合。VLESS 只导出客户端 `encryption`，不导出服务端 `decryption`；未启用或值为 `none` 时省略 `encryption`。XHTTP 仅映射 `xhttp-opts` 的 `path`、`host`、`mode`，不透传任意 `extra` 或下载链路配置。
   - 远程订阅和外部节点导入 Clash YAML 时也保留上述 VLESS 字段。升级前已被过滤的参数无法从旧快照恢复，请重新拉取远程订阅或用原始 YAML 替换外部节点，再更新客户端订阅。
-  - 导入远程订阅或外部 Clash 节点时，`Mieru` 可用 `port-range` 代替 `port`（二选一），保留传输、复用、握手和流量特征设置；`Hysteria` / `Hysteria 2` 可只写 `ports`（如 `'443,20000-30000'`），保留 `hop-interval`。`hy2` 和 `socks` 类型别名分别转为 `hysteria2` 和 `socks5`。这些规则仅适用于 YAML，不做 URI 跨格式转换。
+  - 导入远程订阅或外部 Clash 节点时，`Mieru` 可用 `port-range` 代替 `port`（二选一），保留传输、复用、握手和流量特征设置；`Hysteria` / `Hysteria 2` 可只写 `port`、只写 `ports`（如 `'443,20000-30000'`），也可同时填写，两项都提供时均须有效。`ports` 使用标量而非 YAML 数组，端口范围须在 1–65535 内且起点不大于终点；导入保留 `hop-interval`。`hy2` 和 `socks` 类型别名分别转为 `hysteria2` 和 `socks5`。这些规则仅适用于 YAML，不做 URI 跨格式转换。
   - **以下情况不支持本地入站导出为 Clash 配置**：
     - `Tsubasa`（请使用通用链接或 Yamabiko 配置）；
     - `VMess` 或 `Trojan` 使用 `xhttp`；

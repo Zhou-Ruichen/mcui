@@ -81,6 +81,8 @@ func TestClashRemotePorts(t *testing.T) {
 		"vless, uuid: u, ports: 1000-2000", "trojan, password: p, port-range: 1000-2000",
 		"hysteria, ports: 0-20", "hysteria2, password: p, ports: '443,invalid'",
 		"hysteria2, password: p, ports: 1000-2000, port: bad", "naive, port: 443, username: u",
+		"hysteria, port: 443, ports: 0-20", "hy2, password: p, port: 443, ports: '443,invalid'",
+		"hysteria2, password: p, port: 443, ports: [1000, 2000]",
 	} {
 		if _, err := parseRemote([]byte(prefix + item + "}]")); err == nil {
 			t.Errorf("unexpectedly accepted %s", item)
@@ -88,7 +90,9 @@ func TestClashRemotePorts(t *testing.T) {
 	}
 	for _, tc := range []struct{ item, kind string }{
 		{"hy2, password: p, ports: '443,1000-2000', hop-interval: 30", "hysteria2"},
+		{"hysteria2, password: p, port: 443, ports: '443,1000-2000', hop-interval: 30", "hysteria2"},
 		{"hysteria, ports: 1000-2000, up: 10 Mbps, down: 10 Mbps", "hysteria"},
+		{"hysteria, port: 443, up: 10 Mbps, down: 10 Mbps", "hysteria"},
 		{"socks, port: 1080", "socks5"},
 	} {
 		nodes, err := parseRemote([]byte(prefix + tc.item + "}]"))
