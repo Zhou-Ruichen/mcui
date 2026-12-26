@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/hurried9326/mcui/internal/master/model"
+	"github.com/hurried9326/mcui/pkg/mieru"
 	"go.yaml.in/yaml/v3"
 	"gorm.io/gorm"
 )
@@ -275,7 +276,8 @@ func remoteURI(line string) (model.RemoteEntry, bool) {
 var remoteClashKeys = map[string][]string{
 	"proxy": strings.Fields(`name type server port username password uuid cipher token auth auth-str transport alterId udp tls network flow
 		servername sni alpn client-fingerprint fingerprint skip-cert-verify packet-encoding udp-over-tcp
-		obfs obfs-password up down ports congestion-controller udp-relay-mode reduce-rtt disable-sni
+		obfs obfs-password up down ports hop-interval congestion-controller udp-relay-mode reduce-rtt disable-sni
+		protocol udp-over-tcp-version port-range multiplexing handshake-mode traffic-pattern
 		encryption ws-opts grpc-opts reality-opts h2-opts xhttp-opts`),
 	"xhttp-opts":   {"path", "host", "mode"},
 	"ws-opts":      {"path", "headers", "max-early-data", "early-data-header-name", "v2ray-http-upgrade"},
@@ -310,7 +312,7 @@ func remoteClashMap(node *yaml.Node, section string) map[string]any {
 			out[key] = list
 		case v.Kind == yaml.ScalarNode && v.Tag != "!!null" && len(v.Value) <= 4096 && strings.IndexFunc(v.Value, profileControl) < 0:
 			switch key {
-			case "port", "alterId", "max-early-data":
+			case "port", "alterId", "max-early-data", "udp-over-tcp-version":
 				if n, err := strconv.Atoi(v.Value); err == nil {
 					out[key] = n
 				}
@@ -326,9 +328,34 @@ func remoteClashMap(node *yaml.Node, section string) map[string]any {
 	return out
 }
 
+// A hopping proxy can have no single port. Validate without expanding ranges.
+func validHysteriaPorts(ports string, hy2 bool) bool {
+	if hy2 {
+		ports = strings.ReplaceAll(ports, "/", ",")
+	}
+	parts := strings.Split(ports, ",")
+	if hy2 && len(parts) > 28 { // Mihomo's NewUnsignedRanges limit
+		return false
+	}
+	for _, part := range parts {
+		lo, hi, ranged := strings.Cut(part, "-")
+		start, err := strconv.ParseUint(lo, 10, 16)
+		if err != nil || start == 0 {
+			return false
+		}
+		if ranged {
+			end, err := strconv.ParseUint(hi, 10, 16)
+			if err != nil || end < start {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Validate the filtered representation, not the original YAML: a required
 // field might have been dropped as too long, non-scalar or unsupported.
-func validClashCredentials(protocol string, fields map[string]any, node *yaml.Node) bool {
+func validClashProxy(protocol string, fields map[string]any, node *yaml.Node) bool {
 	has := func(key string) bool {
 		value, _ := fields[key].(string)
 		return strings.TrimSpace(value) != ""
@@ -341,6 +368,21 @@ func validClashCredentials(protocol string, fields map[string]any, node *yaml.No
 				return true
 			}
 		}
+		return false
+	}
+	port, _ := fields["port"].(int)
+	switch {
+	case protocol == "mieru" && supplied("port-range"):
+		span, _ := fields["port-range"].(string)
+		if _, _, err := mieru.ParsePortRange(span, 0); err != nil || supplied("port") {
+			return false
+		}
+	case (protocol == "hysteria" || protocol == "hysteria2") && !supplied("port"):
+		ports, _ := fields["ports"].(string)
+		if !validHysteriaPorts(ports, protocol == "hysteria2") {
+			return false
+		}
+	case port < 1 || port > 65535:
 		return false
 	}
 	switch protocol {
@@ -357,8 +399,8 @@ func validClashCredentials(protocol string, fields map[string]any, node *yaml.No
 	case "tuic":
 		return has("token") || has("uuid") && has("password")
 	case "mieru":
-		return has("username") && has("password")
-	case "http", "socks":
+		return has("username") && has("password") && (fields["transport"] == "TCP" || fields["transport"] == "UDP")
+	case "http", "socks", "naive":
 		return !supplied("username", "password") || has("username") && has("password")
 	case "hysteria":
 		return !supplied("auth", "auth-str") || has("auth") || has("auth-str")
@@ -402,13 +444,17 @@ func (p *remoteParser) clash(data []byte, strict bool) ([]model.RemoteEntry, err
 			m := remoteClashMap(node, "proxy")
 			kind, _ := m["type"].(string)
 			protocol := remoteProtocol(kind)
-			if kind == "http" { // Only as a Clash proxy, never an arbitrary URI line.
+			switch kind {
+			case "http", "naive": // Only as Clash proxies, not arbitrary URI lines.
 				protocol = kind
+			case "hy2":
+				m["type"] = "hysteria2"
+			case "socks":
+				m["type"] = "socks5"
 			}
 			name, _ := m["name"].(string)
 			host, _ := m["server"].(string)
-			port, _ := m["port"].(int)
-			if !validClashCredentials(protocol, m, node) || strings.TrimSpace(name) == "" || strings.TrimSpace(host) == "" || port < 1 || port > 65535 {
+			if !validClashProxy(protocol, m, node) || strings.TrimSpace(name) == "" || strings.TrimSpace(host) == "" {
 				continue
 			}
 			entries = append(entries, model.RemoteEntry{Name: name, Protocol: protocol, Clash: m})

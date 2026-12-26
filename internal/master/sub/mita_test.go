@@ -39,6 +39,15 @@ func TestMieruShareLink(t *testing.T) {
 			t.Fatalf("Mieru Clash config missing %q:\n%s", want, clashCfg)
 		}
 	}
+	entries, err := parseSubscriptionData([]byte("proxies:\n"+clashCfg), true)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("Mieru range import failed: %v", err)
+	}
+	fields := entries[0].Clash
+	if fields["port-range"] != "1000-1005" || fields["multiplexing"] != "MULTIPLEXING_HIGH" ||
+		fields["handshake-mode"] != "HANDSHAKE_NO_WAIT" || fields["traffic-pattern"] != "CCoQARoECAEQCiIY" {
+		t.Fatal("lost Mieru transport settings")
+	}
 	if strings.Contains(clashCfg, "\n  port:") {
 		t.Fatalf("Mieru Clash config should not emit port alongside port-range:\n%s", clashCfg)
 	}

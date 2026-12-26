@@ -331,7 +331,7 @@ Xray 与 sing-box 出站列表均内置 **节点侧出站连通性与延迟测�
 没有订阅 URL 时，在「订阅中心 → 外部节点」直接粘贴分享链接（每行一条）、Base64 编码的链接列表或一份含 `proxies` 的 Clash YAML。无需安装 Agent，也不会主动连接节点。**导入不等于分发**：在方案「来源与授权 → 外部节点」中选择、排序并预览后再保存。
 
 - 单次最多 500 条，整个 JSON 请求不超过 2 MiB。沿用远程订阅支持的协议和字段白名单；无法识别的节点会阻止整批导入，不做连通性验证。URI / Base64 只输出通用链接，Clash 只输出 Clash / Mihomo，不跨格式转换。不同来源间不合并。
-- 导入或替换 Clash 节点时，主控在字段过滤后检查协议所需的凭据。例如 Trojan 需要 `password`，VMess / VLESS 需要 `uuid`，Shadowsocks 需要 `cipher` 和 `password`。HTTP / SOCKS 可匿名，若填写凭据则须同时提供用户名和密码。校验失败不会覆盖原节点。远程订阅也使用这套检查，无效条目按下方的部分解析规则处理。
+- 导入或替换 Clash 节点时，主控在字段过滤后检查协议所需的凭据。例如 Trojan 需要 `password`，VMess / VLESS 需要 `uuid`，Shadowsocks 需要 `cipher` 和 `password`。HTTP / SOCKS / Naive 可匿名，若填写凭据则须同时提供用户名和密码。校验失败不会覆盖原节点。远程订阅也使用这套检查，无效条目按下方的部分解析规则处理。
 - 仅在外部节点库内去重：忽略 URI 片段、VMess `ps` 或 Clash `name`，比较剩余链接或保留的 Clash 字段。相同服务器上不同凭据可共存。重复导入保留原有名称、启停状态等设置，不覆盖旧条目。
 - 单条可自定义名称；批量可统一设置地区、标签和内部备注。名称参与筛选、排序和改名，地区可用于筛选、旗帜及 Clash 地区组。标签和备注仅供管理检索，不写入订阅。编辑时不回显凭据，替换框留空保留原配置，填入单条新配置则更新所有引用方案。
 - 批量停用保留引用，重新启用后恢复分发。整批删除前检查所有方案，包含停用方案；有引用则整批拒绝。外部节点全部停用不会回退到全部授权入站。
@@ -487,13 +487,15 @@ prepend-rules:
     - `Trojan`（`tcp` / `ws` / `grpc` / `httpupgrade`；支持 `tls` 与 `reality`；默认 `udp: true`）
     - `Shadowsocks`（含传统 AEAD、SS 2022 与 ShadowTLS v3 `plugin: shadow-tls`；默认启用 `udp: true`）
     - `SOCKS5`（`type: socks5`，含 `username`、`password`，`udp` 与服务端能力一致）
+    - `NaiveProxy`（`type: naive`，`protocol: https`，使用客户端邮箱、密码和可选 `sni`）。需支持 Naive 的 Mihomo 构建（例如 v1.19.36 未禁用 Naive 的版本）。该出站不支持 `skip-cert-verify`，请使用客户端信任的证书；旧版内核可用 `skip=naive` 排除。
     - `Mieru`（`type: mieru`，支持 `TCP` / `UDP` 与 `port-range`；默认启用 `udp: true`，并透传 `multiplexing`、`handshake-mode`、`traffic-pattern`）
   - VLESS + REALITY 的单节点 YAML 与 `?format=clash` 聚合订阅都会在 `reality-opts` 中设置 `support-x25519mlkem768: true`，以兼容要求 X25519MLKEM768 密钥交换的新版 Xray。客户端 Mihomo 内核需支持该选项，并使用带有相应密钥交换能力的指纹（例如 `chrome`）。
   - Xray `v26.7.11` 至 `v26.9.8` 在未设置 `minClientVer` 时会默认拒绝 Mihomo 的 `1.8.2` 客户端版本标记。上述 ML-KEM 选项不能绕过此版本限制；遇到该组合时需升级服务端或调整服务端的 `minClientVer`。
   - 以 Mihomo v1.19.36 为兼容性参考，旧内核可能不支持上述组合。VLESS 只导出客户端 `encryption`，不导出服务端 `decryption`；未启用或值为 `none` 时省略 `encryption`。XHTTP 仅映射 `xhttp-opts` 的 `path`、`host`、`mode`，不透传任意 `extra` 或下载链路配置。
   - 远程订阅和外部节点导入 Clash YAML 时也保留上述 VLESS 字段。升级前已被过滤的参数无法从旧快照恢复，请重新拉取远程订阅或用原始 YAML 替换外部节点，再更新客户端订阅。
+  - 导入远程订阅或外部 Clash 节点时，`Mieru` 可用 `port-range` 代替 `port`（二选一），保留传输、复用、握手和流量特征设置；`Hysteria` / `Hysteria 2` 可只写 `ports`（如 `'443,20000-30000'`），保留 `hop-interval`。`hy2` 和 `socks` 类型别名分别转为 `hysteria2` 和 `socks5`。这些规则仅适用于 YAML，不做 URI 跨格式转换。
   - **以下情况不支持本地入站导出为 Clash 配置**：
-    - `NaiveProxy`（`naive`）；
+    - `Tsubasa`（请使用通用链接或 Yamabiko 配置）；
     - `VMess` 或 `Trojan` 使用 `xhttp`；
     - 启用 VLESS 服务端加密但缺少对应客户端 `encryption`；
     - 缺失服务端密钥的 SS 2022 入站。

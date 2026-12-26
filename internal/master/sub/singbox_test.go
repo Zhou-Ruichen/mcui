@@ -11,6 +11,33 @@ import (
 	"github.com/hurried9326/mcui/pkg/proto"
 )
 
+func TestClashNaiveRoundTrip(t *testing.T) {
+	ib := model.Inbound{
+		CoreType:       proto.CoreSingbox,
+		Protocol:       proto.ProtocolNaive,
+		Port:           8443,
+		StreamSettings: `{"security":"tls","tlsSettings":{"serverName":"cdn.example"}}`,
+	}
+	cl := model.Client{Email: "user@example.com", UUID: "fallback"}
+	for _, password := range []string{"", "p'@ss:#"} {
+		cl.Password = password
+		cfg := buildClashConfig(ib, cl, "[2001:db8::1]", "", "proxy")
+		entries, err := parseSubscriptionData([]byte("proxies:\n"+cfg), true)
+		if err != nil || len(entries) != 1 || entries[0].Protocol != "naive" {
+			t.Fatalf("Naive import failed: %v", err)
+		}
+		m := entries[0].Clash
+		want := password
+		if want == "" {
+			want = cl.UUID
+		}
+		if m["server"] != "2001:db8::1" || m["port"] != 8443 || m["username"] != cl.Email ||
+			m["password"] != want || m["sni"] != "cdn.example" || m["protocol"] != "https" {
+			t.Fatal("Naive transport or credentials changed on import")
+		}
+	}
+}
+
 func TestSingboxShareLinksClashAndJSON(t *testing.T) {
 	cl := model.Client{
 		Email:    "alice@example.com",

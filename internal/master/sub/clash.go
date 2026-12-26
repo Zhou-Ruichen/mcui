@@ -65,6 +65,23 @@ func buildClashConfig(ib model.Inbound, cl model.Client, host, flow, remark stri
 		}
 		return strings.Join(lines, "\n")
 
+	case proto.ProtocolNaive:
+		pwd := cl.Password
+		if pwd == "" {
+			pwd = cl.UUID
+		}
+		lines = append(lines, "- name: "+yamlString(remark))
+		addKV(1, "type", "naive")
+		addKV(1, "server", yamlString(server))
+		addKV(1, "port", strconv.Itoa(ib.Port))
+		addKV(1, "protocol", "https")
+		addKV(1, "username", yamlQuoted(cl.Email))
+		addKV(1, "password", yamlQuoted(pwd))
+		if sni := tlsSNI(stream); sni != "" {
+			addKV(1, "sni", yamlString(sni))
+		}
+		return strings.Join(lines, "\n")
+
 	case proto.ProtocolSOCKS:
 		lines = append(lines, "- name: "+yamlString(remark))
 		addKV(1, "type", "socks5")

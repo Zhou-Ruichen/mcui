@@ -73,6 +73,33 @@ rules: [forbidden]
 	}
 }
 
+func TestClashRemotePorts(t *testing.T) {
+	const prefix = "proxies: [{name: test, server: example.org, type: "
+	const mieru = "mieru, username: user, password: pw, transport: TCP, port-range: "
+	for _, item := range []string{
+		mieru + "1000-999", mieru + "1000-65536", mieru + "1000-2000, port: 1234",
+		"vless, uuid: u, ports: 1000-2000", "trojan, password: p, port-range: 1000-2000",
+		"hysteria, ports: 0-20", "hysteria2, password: p, ports: '443,invalid'",
+		"hysteria2, password: p, ports: 1000-2000, port: bad", "naive, port: 443, username: u",
+	} {
+		if _, err := parseRemote([]byte(prefix + item + "}]")); err == nil {
+			t.Errorf("unexpectedly accepted %s", item)
+		}
+	}
+	for _, tc := range []struct{ item, kind string }{
+		{"hy2, password: p, ports: '443,1000-2000', hop-interval: 30", "hysteria2"},
+		{"hysteria, ports: 1000-2000, up: 10 Mbps, down: 10 Mbps", "hysteria"},
+		{"socks, port: 1080", "socks5"},
+	} {
+		nodes, err := parseRemote([]byte(prefix + tc.item + "}]"))
+		if err != nil || len(nodes) != 1 || nodes[0].Clash["type"] != tc.kind {
+			t.Errorf("failed to import %s: %v", tc.item, err)
+		} else if tc.kind == "hysteria2" && (nodes[0].Clash["ports"] != "443,1000-2000" || nodes[0].Clash["hop-interval"] != "30") {
+			t.Error("lost Hysteria 2 hopping options")
+		}
+	}
+}
+
 func TestRemotePublicIP(t *testing.T) {
 	for _, ip := range []string{"0.1.2.3", "127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.100.100.200", "168.63.129.16", "198.18.0.1", "203.0.113.1", "224.0.0.1", "255.255.255.255", "::1", "fe80::1", "fc00::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::1", "2001:db8::1"} {
 		if remotePublicIP(netip.MustParseAddr(ip)) {

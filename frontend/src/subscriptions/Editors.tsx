@@ -132,7 +132,7 @@ function OptionsEditor({ options, onChange, catalog }: {
   options: ProfileOptions; onChange: (patch: Partial<ProfileOptions>) => void; catalog: Catalog;
 }) {
   const { tx } = useI18n();
-  const remoteProtocols = catalog.remotes.length ? ['vless', 'vmess', 'trojan', 'hysteria', 'hysteria2', 'tuic', 'shadowsocks', 'anytls', 'socks', 'http', 'mieru'] : [];
+  const remoteProtocols = catalog.remotes.length ? ['vless', 'vmess', 'trojan', 'hysteria', 'hysteria2', 'tuic', 'shadowsocks', 'anytls', 'socks', 'http', 'mieru', 'naive'] : [];
   const protocols = [...new Set([...catalog.inbounds.map(ib => ib.protocol), ...catalog.externals.map(n => n.protocol), ...remoteProtocols, ...options.protocols])].sort();
   const regions = [...new Set([...catalog.groups, ...catalog.externals].map(g => g.region).filter(Boolean))].sort();
   const text = (key: 'include' | 'exclude' | 'prefix' | 'suffix', label: string, placeholder?: string) => (
