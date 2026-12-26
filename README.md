@@ -241,6 +241,8 @@ vi agent-config/agent.json
 
 [Compose 文件](compose.agent.yaml) 默认使用 `ghcr.io/hurried9326/mcui-agent:latest`。**首个包含 Agent 镜像的稳定版发布前**，请在 `.env` 设置 `MCUI_AGENT_IMAGE_TAG` 为已发布的 Agent 预发布标签，或[从源码构建](docs/technical-reference.md#docker-agent)。旧版本不会补发镜像。
 
+**使用 Mieru 时**：使用包含 `mita` 系统账号的新版 Agent 镜像，在 `compose.yaml` 中同时取消 `- CHOWN`、`- FOWNER`、`group_add:` 和 `- mita` 四行的注释，再重建容器。这些权限用于设置和访问私有 RPC 套接字，不需要在宿主机创建账号。原生 Linux Agent 以 root 运行时会在首次启动 Mita 前自动补齐账号。详见[技术参考](docs/technical-reference.md#mieru-mita-协议参数)。
+
 **仅使用 Tsubasa 时**：在宿主机运行 `test -c /dev/net/tun && echo OK`。确认输出 `OK` 后，编辑刚下载的 `compose.yaml`，取消 `- NET_ADMIN`、`devices:` 和 `- /dev/net/tun:/dev/net/tun` 三行的注释，保留缩进。**这会允许容器修改宿主机路由和防火墙**。不需要 Tsubasa 时保持默认配置，安装 sing-box 无需这些权限。
 
 ```bash

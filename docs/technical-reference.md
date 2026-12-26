@@ -243,6 +243,8 @@ Xray 与 sing-box 出站列表均内置 **节点侧出站连通性与延迟测�
 ### Mieru (mita) 协议参数
 
 - **核心特性与监听方式**：使用 `mita` 运行，支持 `TCP`、`UDP` 与端口范围（`portRange`，例如 `10000-10010`），监听所有网络接口。
+- **原生 Linux 节点的系统账号**：Mita 启动时从 `mita` 账号读取 UID 与主 GID，设置私有 RPC 套接字 `cores/mita/mita.sock` 的属主和权限（`0770`，父目录 `0700`）。Agent 下载的是独立二进制，不执行上游软件包的安装脚本。以 root 运行的新版 Agent 在实际启动 Mita 前按需创建缺失的系统组和不可登录、无家目录的 `mita` 系统用户，兼容 `groupadd`/`useradd` 和 Alpine BusyBox。已有账号直接复用，不修改其主组；卸载内核不删除系统账号。没有启用 Mita 的节点不建账号。该账号用于套接字归属，不代表内核进程会自动降权。
+- **旧节点修复与排障**：若日志出现 `getUid("mita") failed: user: unknown user mita`，更新节点 **Agent** 后重新同步有效配置（只更新 Master 或 Mita 本身无效）。非 root、只读或缺少账号管理工具的环境请由管理员预建账号并确保运行身份能设置和访问套接字。不要删除 `config.lkg.blocked` 强行启动；成功应用有效配置后 Agent 会自动清除标记。Agent 会移除继承的 `MITA_INSECURE_UDS`，不绕过套接字保护。启动失败时状态显示退出码及已识别的错误类别，其他细节见内核日志。Docker 请按下文 [Docker Agent](#docker-agent) 配置。
 - **实例级共享作用域**：同节点所有 Mieru 入站共用同一个服务端进程、全局参数与用户集合；绑定任一启用 Mieru 入站的客户端，可通过该节点的所有 Mieru 端口连接。客户端 `Email` 对应 Mieru 用户名，`Password` 对应 Mieru 密码。
 - **Profile 预设（参考 [NoBrand-OneClick v3.2.6](https://github.com/ike-sh/NoBrand-OneClick/releases/tag/v3.2.6)）**：
   - `IPLC / 专线性能`（`iplc`）：TCP、MTU 1400、关闭服务端流量模式。
@@ -528,6 +530,7 @@ HTTP-01 使用公网 80 端口验证，要求本机 80 端口空闲。DNS-01 可
 - **配置与持久化**：首次仅填写 `masterUrl` 和 `enrollToken`（单次有效，24 小时内使用）。面板生成的地址取自浏览器当前站点；如经反向代理，请使用节点可访问的 HTTPS 地址。面板的关闭证书校验开关会写入 `insecureTls: true`，不建议用于生产。不要将凭据放入命令行、镜像或版本库。容器必须能写入整个 `./agent-config` 目录（宿主机 root 所有，目录 `0700`，文件 `0600`），不能只挂载单个文件或只读挂载：注册成功后 Agent 通过临时文件原子替换 `/etc/mcui-agent/agent.json`，移除 `enrollToken` 并保存 `nodeToken`。`agent-data` 卷挂载到 `/var/lib/mcui-agent`，存储内核、证书、流量快照与 LKG 配置。备份或迁移时保留两者，不要让多个实例共用同一节点凭据。
 - **升级与停止**：示例将根文件系统设为只读，Agent 无法替换自身，面板会跳过远程自更新。更新或回滚时切换到已发布标签，执行 `docker compose pull && docker compose up -d`。用 `docker compose logs --tail=100 agent` 查看注册及隧道状态；用 `docker compose down` 停止并保留配置和数据。`down -v` 会删除数据卷，但不会删除宿主机配置目录。
 - **网络与权限**：`network_mode: host` 与宿主机共享网络和回环地址，不使用 `ports`。内核监听的地址和端口直接对宿主机生效；HTTP-01 验证也需要空闲的 `80/tcp`。主机名、磁盘等遥测可能反映容器视图。默认只保留 `NET_BIND_SERVICE`，不挂载 Docker socket。Hysteria 2 自动端口跳跃需要 `NET_ADMIN` 和可用的 nftables，无需映射 TUN。**host 网络下授予 `NET_ADMIN` 可修改宿主机网络和防火墙**，不接受此权限时请使用原生安装，不要开启 `privileged`。
+- **Mieru（按需开启）**：新版 Agent 镜像在构建时创建 `mita` 账号。旧部署先更新镜像并对照[最新示例](../compose.agent.yaml)更新 `compose.yaml`：在 `cap_add` 保留 `NET_BIND_SERVICE` 并加入 `CHOWN`、`FOWNER`，在与 `cap_add` 同一级增加 `group_add: [mita]`。前两项允许进程更改套接字属主、随后设置权限；附加组让 Agent 调用的 `mita status` 等命令可以连接该套接字。权限授予整个容器，不用 Mieru 时保持注释。执行 `docker compose config --quiet && docker compose pull && docker compose up -d` 后重新同步入站。不需要 `privileged`、宿主机账号或关闭只读根文件系统。
 - **Tsubasa（按需开启）**：若启动时报 `open /dev/net/tun: no such file or directory`，先在宿主机执行 `test -c /dev/net/tun && echo OK`。若未输出 `OK`，需先让宿主机或 VPS 提供商启用 TUN。确认设备存在后，在部署用的 `compose.yaml` 中取消 `- NET_ADMIN`、`devices:` 及 `- /dev/net/tun:/dev/net/tun` 三行的注释。旧文件若没有这些注释，参照[最新示例](../compose.agent.yaml)替换原 `cap_add` 段并添加同级 `devices`，保留 `NET_BIND_SERVICE`。运行 `docker compose config --quiet && docker compose up -d` 重建容器，再从面板启动 Tsubasa，无需重装内核。网关模式仍可能受只读 sysctl 限制，此时建议使用原生安装。
 - **多实例**：每个实例使用独立部署目录、Compose 项目名（`docker compose -p 名称`）、凭据和不重叠的端口。面板的服务名后缀只作用于安装脚本。不同容器内默认数据路径相同，即使挂载不同卷，自动端口跳跃的防火墙表名仍相同；不要让多个实例共用宿主机网络管理同名规则。
 
@@ -745,7 +748,7 @@ docker build --build-arg GO_VERSION=1.26.12 --build-arg AGENT_VERSION=vX.Y.Z -t 
    MCUI_TEST_SINGBOX_BINARY=/path/to/sing-box go test ./internal/agent/core/singbox -run TestApplyStateWithRealSingbox -v
    ```
 
-3. **真实 Mita 驱动测试**（可在 Linux 执行，测试会短暂监听一个空闲端口）：
+3. **真实 Mita 驱动测试**（Linux，测试会短暂监听一个空闲端口）：默认不创建系统账号，需预先提供可用的 `mita` 账号及套接字权限。若要验证全新节点的账号初始化，**仅在一次性容器或测试虚拟机内**以 root 额外设置 `MCUI_TEST_MITA_PROVISION=1`，加 `-count=2` 可同时检查重复启动。
 
    ```bash
    MCUI_TEST_MITA_BINARY=/path/to/mita go test ./internal/agent/core/mita -run TestApplyStateWithRealMita -v

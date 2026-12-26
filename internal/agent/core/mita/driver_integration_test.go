@@ -41,7 +41,12 @@ func TestApplyStateWithRealMita(t *testing.T) {
 	}
 	_ = src.Close()
 	_ = dst.Close()
-	d := NewDriver(dir)
+	// Provisioning is deliberately opt-in: only run it on disposable hosts.
+	newDriver := NewDriver
+	if os.Getenv("MCUI_TEST_MITA_PROVISION") == "1" {
+		newDriver = NewManagedDriver
+	}
+	d := newDriver(dir)
 	t.Cleanup(func() { _ = d.Stop(context.Background()) })
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -55,6 +60,9 @@ func TestApplyStateWithRealMita(t *testing.T) {
 	}
 	if d.Status().State != proto.CoreRunning {
 		t.Fatalf("not running: %+v", d.Status())
+	}
+	if st, err := os.Stat(d.socket()); err != nil || st.Mode()&os.ModeSocket == 0 || st.Mode().Perm() != 0770 {
+		t.Fatalf("expected protected Mita RPC socket (0770), got %v, err=%v", st, err)
 	}
 	if _, _, err = d.CollectTraffic(context.Background()); err != nil {
 		t.Fatalf("metrics: %v", err)

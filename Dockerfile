@@ -39,6 +39,7 @@ RUN apt-get update \
         ca-certificates tzdata iproute2 nftables procps \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /etc/mcui-agent /var/lib/mcui-agent \
+    && useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin mita \
     && ln -s /var/lib/mcui-agent/cores/mita /var/lib/mita
 COPY --from=agent-builder /out/mcui-agent /usr/local/bin/mcui-agent
 ENTRYPOINT ["/usr/local/bin/mcui-agent"]

@@ -241,6 +241,8 @@ Paste the initial JSON from **Nodes & Cores → Add Node → Agent Commands → 
 
 The [Compose file](compose.agent.yaml) uses `ghcr.io/hurried9326/mcui-agent:latest`. **Until the first stable release with this image**, set `MCUI_AGENT_IMAGE_TAG` in `.env` to a published Agent prerelease tag, or run `docker build --target agent -t ghcr.io/hurried9326/mcui-agent:local .` from the source root on this host and set `MCUI_AGENT_IMAGE_TAG=local`. Older releases have no Agent image.
 
+**For Mieru:** Use an updated Agent image containing the `mita` system account. Uncomment all four lines (`- CHOWN`, `- FOWNER`, `group_add:`, `- mita`) in `compose.yaml` and recreate the container. These allow setting and accessing the private RPC socket. No host account is needed for Docker. A native Linux Agent running as root provisions the account on demand before starting Mita.
+
 **For Tsubasa only:** Run `test -c /dev/net/tun && echo OK` on the host. If it prints `OK`, uncomment `- NET_ADMIN`, `devices:` and `- /dev/net/tun:/dev/net/tun` in the downloaded `compose.yaml`, preserving indentation. **This lets the container change host routes and firewall rules.** Leave these lines commented for a standard deployment. Installing sing-box does not require these permissions.
 
 ```bash

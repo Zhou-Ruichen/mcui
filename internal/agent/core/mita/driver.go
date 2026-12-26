@@ -40,6 +40,7 @@ type Driver struct {
 	httpClient              *http.Client
 	previous                map[string]proto.TrafficCounter
 	inboundTags             []string
+	prepareSocket           func() error
 }
 
 func NewDriver(dataDir string) *Driver {
@@ -101,7 +102,11 @@ func (d *Driver) saveInboundTagsLocked(tags []string) error {
 }
 
 func (d *Driver) env() []string {
-	return append(os.Environ(), "MITA_CONFIG_JSON_FILE="+d.cfg(), "MITA_UDS_PATH="+d.socket())
+	// Upstream skips socket protection even when this variable is empty.
+	env := slices.DeleteFunc(os.Environ(), func(s string) bool {
+		return strings.HasPrefix(s, "MITA_INSECURE_UDS=")
+	})
+	return append(env, "MITA_CONFIG_JSON_FILE="+d.cfg(), "MITA_UDS_PATH="+d.socket())
 }
 func (d *Driver) Type() proto.CoreType { return proto.CoreMita }
 func (d *Driver) Status() proto.CoreStatus {
@@ -373,49 +378,86 @@ func (d *Driver) cli(ctx context.Context, args ...string) ([]byte, error) {
 	cmd.Env = d.env()
 	return cmd.CombinedOutput()
 }
-func (d *Driver) startLocked() error {
+func (d *Driver) startLocked() (startErr error) {
 	if _, err := os.Stat(d.bin()); err != nil {
 		return errors.New("mita is not installed")
 	}
 	if _, err := os.Stat(d.cfg()); err != nil {
 		return errors.New("no mita configuration has been applied")
 	}
-	_ = os.Chmod(d.dir, 0o700)
+	defer func() {
+		if startErr != nil {
+			d.state, d.errorMsg = proto.CoreError, startErr.Error()
+		}
+	}()
+	if err := os.Chmod(d.dir, 0o700); err != nil {
+		return fmt.Errorf("secure mita socket directory: %w", err)
+	}
+	if d.prepareSocket != nil {
+		if err := d.prepareSocket(); err != nil {
+			return err
+		}
+	}
 	cmd := exec.Command(d.bin(), "run")
 	cmd.Dir = d.dir
 	cmd.Env = d.env()
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
+	// Let os/exec drain both streams before Wait returns. A fast fatal exit
+	// otherwise races Wait closing StdoutPipe and can lose its diagnostic.
+	r, w := io.Pipe()
+	cmd.Stdout, cmd.Stderr = w, w
+	cmd.WaitDelay = time.Second
+	if err := cmd.Start(); err != nil {
+		_ = w.Close()
+		_ = r.Close()
 		return err
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return err
-	}
-	if err = cmd.Start(); err != nil {
-		return err
-	}
-	go d.logs.Capture(stdout)
-	go d.logs.Capture(stderr)
+	diagnostic := make(chan string, 1)
+	go func() {
+		defer r.Close()
+		hint := "check core logs"
+		core.ScanLog(r, func(line string) {
+			d.logs.Append(line)
+			// Never copy arbitrary log text (possibly credentials) into status.
+			switch {
+			case strings.Contains(line, "unknown user mita"):
+				hint = "missing mita system user for RPC socket"
+			case strings.Contains(line, "update server unix domain socket permission failed"):
+				hint = "cannot set RPC socket permissions; Docker requires CHOWN, FOWNER and group_add: [mita]"
+			case strings.Contains(line, "address already in use"):
+				hint = "address already in use"
+			case strings.Contains(line, "get mita server config failed"):
+				hint = "cannot load mita server configuration"
+			}
+		})
+		// A line exceeding the scanner limit must not close a live core's pipe.
+		_, _ = io.Copy(io.Discard, r)
+		diagnostic <- hint
+	}()
 	done := make(chan struct{})
 	d.cmd = cmd
 	d.done = done
+	var exitErr error // published by close(done), before taking d.mu
 	go func() {
 		err := cmd.Wait()
+		_ = w.Close()
+		if err == nil {
+			err = errors.New("exit status 0")
+		}
+		exitErr = fmt.Errorf("%w; %s", err, <-diagnostic)
 		close(done)
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.cmd == cmd {
 			d.cmd = nil
 			d.state = proto.CoreError
-			d.errorMsg = fmt.Sprintf("mita exited: %v", err)
+			d.errorMsg = fmt.Sprintf("mita exited: %v", exitErr)
 		}
 	}()
 	for i := 0; i < 30; i++ {
 		select {
 		case <-done:
 			d.cmd = nil
-			return errors.New("mita exited during startup")
+			return fmt.Errorf("mita exited during startup: %w", exitErr)
 		case <-time.After(100 * time.Millisecond):
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

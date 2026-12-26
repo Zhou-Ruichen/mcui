@@ -39,11 +39,16 @@ func (r *RingLog) Append(line string) {
 }
 
 func (r *RingLog) Capture(rd io.Reader) {
+	ScanLog(rd, r.Append)
+}
+
+// ScanLog delivers bounded lines to a per-process log handler.
+func ScanLog(rd io.Reader, handle func(string)) {
 	sc := bufio.NewScanner(rd)
 	buf := make([]byte, 0, 64*1024)
 	sc.Buffer(buf, 512*1024)
 	for sc.Scan() {
-		r.Append(sc.Text())
+		handle(sc.Text())
 	}
 }
 

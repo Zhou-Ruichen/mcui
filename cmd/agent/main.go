@@ -100,7 +100,7 @@ func main() {
 	_ = os.Chmod(cfg.DataDir, 0o700)
 
 	xrayDrv := xray.NewDriver(cfg.DataDir)
-	cores := core.NewManager(xrayDrv, singbox.NewDriver(cfg.DataDir), mita.NewDriver(cfg.DataDir), tsubasa.NewDriver(cfg.DataDir))
+	cores := core.NewManager(xrayDrv, singbox.NewDriver(cfg.DataDir), mita.NewManagedDriver(cfg.DataDir), tsubasa.NewDriver(cfg.DataDir))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

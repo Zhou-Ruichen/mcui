@@ -10,6 +10,7 @@ import (
 )
 
 func TestPhase3MitaEnvAndRevocationBlocksStaleRollback(t *testing.T) {
+	t.Setenv("MITA_INSECURE_UDS", "")
 	d := NewDriver(t.TempDir())
 	for _, entry := range d.env() {
 		if strings.HasPrefix(entry, "MITA_INSECURE_UDS=") {
