@@ -55,6 +55,48 @@ func TestGenerationSettings(t *testing.T) {
 	}
 }
 
+func TestReleaseCapabilities(t *testing.T) {
+	for _, tc := range []struct {
+		tag      string
+		ip, auto bool
+	}{
+		{"", false, false}, {"v1.0.0-rc.3", false, false}, {"v310.30", false, false},
+		{"v310.34", true, false}, {"v310.100", true, false}, {"v312.24", true, false},
+		{"v312.25", true, true}, {"v312.100", true, true}, {"v320.01", true, true},
+		{"v312.25-dev", false, false}, {"v1.312.25", false, false}, {"v312.025", false, false},
+	} {
+		r := ParseRelease(tc.tag)
+		if r.LinkIP() != tc.ip || r.AutoObfs() != tc.auto {
+			t.Errorf("unexpected capabilities for %q: %+v", tc.tag, r)
+		}
+		for _, raw := range []string{`{"streamsUdp":true}`, `{"look":"quic","lookName":"www.example.org","obfs":false}`} {
+			s, err := Parse([]byte(raw))
+			if err != nil || (s.ValidateVersion(tc.tag) == nil) != tc.auto {
+				t.Errorf("%s on %q: %v, %v", raw, tc.tag, err, s.ValidateVersion(tc.tag))
+			}
+		}
+	}
+}
+
+func TestTuningSettings(t *testing.T) {
+	for _, raw := range []string{
+		`{"paths":0}`, `{"paths":17}`, `{"idle":"-1s"}`, `{"idle":"0"}`, `{"idle":"60"}`,
+		`{"fecGen":1025}`, `{"fecMin":17}`, `{"fecGen":8,"fecMin":9}`, `{"fecTarget":1}`,
+		`{"fecTarget":-0.1}`, `{"fec":false,"fecMin":1}`, `{"streams":false,"streamsUdp":true}`,
+		`{"lookName":"www.example.org"}`, `{"look":"tls"}`, `{"look":"quic","obfs":false}`,
+		`{"look":"quic","lookName":"www.example.org"}`, `{"look":"quic","obfs":false,"lookName":"127.0.0.1"}`,
+		`{"look":"quic","obfs":false,"lookName":"example.org:443"}`, `{"look":"quic","obfs":false,"lookName":"a.b\nc"}`,
+	} {
+		if _, err := Parse([]byte(raw)); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+	s, err := Parse([]byte(`{"idle":" 2m ","fecGen":1024,"fecMin":1024,"fecTarget":0.001,"paths":16}`))
+	if err != nil || s.Idle != "2m" || !s.TailRepair || s.ValidateVersion("v1.0.0-rc.3") != nil {
+		t.Fatal(s, err)
+	}
+}
+
 func TestValidateSettings(t *testing.T) {
 	for _, raw := range []string{`null`, `[]`, `{} {}`, `{"password":"x"}`, `{"tunAddr":"10.0.0.1/7"}`, `{"tunAddr":"192.168.0.255/24"}`, `{"tunAddr":"172.20.0.0/24"}`, `{"tunAddr":"::1/64"}`, `{"tunAddr":"10.1.0.1/31"}`, `{"maxRate":"NaNM"}`, `{"maxRate":"12mbps"}`, `{"maxRate":"1G","streams":false}`} {
 		if _, err := Parse([]byte(raw)); err == nil {

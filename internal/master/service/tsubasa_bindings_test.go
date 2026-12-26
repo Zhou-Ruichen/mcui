@@ -96,8 +96,8 @@ func TestTsubasaBindings(t *testing.T) {
 
 func TestTsubasaInboundVersionGate(t *testing.T) {
 	gdb := openReleaseTestDB(t)
-	for i, version := range []string{"v1.0.0-rc.3", "v301.01", "v310.29"} {
-		node := model.Node{ID: uint(i + 1), Name: version, Enabled: true, Cores: []model.NodeCore{{CoreType: proto.CoreTsubasa, Installed: true, InstalledVersion: version, DesiredVersion: "v310.29"}}}
+	for i, version := range []string{"v1.0.0-rc.3", "v301.01", "v310.29", "v312.25"} {
+		node := model.Node{ID: uint(i + 1), Name: version, Enabled: true, Cores: []model.NodeCore{{CoreType: proto.CoreTsubasa, Installed: true, InstalledVersion: version, DesiredVersion: "v312.25"}}}
 		if err := gdb.Create(&node).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -124,6 +124,11 @@ func TestTsubasaInboundVersionGate(t *testing.T) {
 		t.Fatal("incompatible move accepted")
 	}
 	in.NodeID = 3
+	in.Settings = json.RawMessage(`{"streamsUdp":true}`)
+	if _, err = svc.CreateInbound(ctx, in); err == nil {
+		t.Fatal("310 accepted 312.25 options based on desired version")
+	}
+	in.NodeID = 4
 	if _, err = svc.CreateInbound(ctx, in); err != nil {
 		t.Fatal(err)
 	}

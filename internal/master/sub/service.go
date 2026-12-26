@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -146,7 +147,11 @@ func (s *Service) buildForClient(cl model.Client, appendNode bool, preview *Subs
 	}
 
 	var nodes []model.Node
-	if err := s.db.Where("enabled = ?", true).Find(&nodes).Error; err != nil {
+	nodeQuery := s.db.Where("enabled = ?", true)
+	if slices.ContainsFunc(inbounds, func(ib model.Inbound) bool { return ib.Protocol == proto.ProtocolTsubasa }) {
+		nodeQuery = nodeQuery.Preload("Cores", "core_type = ? AND installed = ?", proto.CoreTsubasa, true)
+	}
+	if err := nodeQuery.Find(&nodes).Error; err != nil {
 		return nil, err
 	}
 	nodeMap := make(map[uint]model.Node, len(nodes))
@@ -234,7 +239,13 @@ func (s *Service) buildForClient(cl model.Client, appendNode bool, preview *Subs
 		var sbItems []map[string]any
 		if ib.Protocol == proto.ProtocolTsubasa {
 			if !exclude["raw"] {
-				uri, yamabikoCfg = buildTsubasaShare(ib, cl.Password, bindingByInbound[ib.ID].TunnelIP, host, remark)
+				var version string
+				for _, core := range node.Cores {
+					if core.CoreType == proto.CoreTsubasa {
+						version = core.InstalledVersion
+					}
+				}
+				uri, yamabikoCfg = buildTsubasaShare(ib, cl.Password, bindingByInbound[ib.ID].TunnelIP, host, remark, version)
 			}
 		} else {
 			if !exclude["raw"] {

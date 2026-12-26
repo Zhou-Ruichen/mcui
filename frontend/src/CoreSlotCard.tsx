@@ -247,8 +247,8 @@ export default function CoreSlotCard({
                     showIcon
                     title={tx('Tsubasa 需要节点支持 TUN', 'Tsubasa requires TUN support on the node')}
                     description={tx(
-                      '请确保 Agent 可访问 /dev/net/tun 并有网络管理权限。每个节点只能配置一个 Tsubasa 入站。310 系列与旧版协议不兼容，升级时请同步更新客户端。',
-                      'The Agent needs access to /dev/net/tun and network administration privileges. Only one Tsubasa inbound is allowed per node. The 310 series is incompatible with earlier versions. Upgrade clients and server together.',
+                      '请确保 Agent 可访问 /dev/net/tun 并有网络管理权限。每个节点只能配置一个 Tsubasa 入站。310 与 312.25 互通；从 rc.3 或 300/301 升级时请同步更新客户端。',
+                      'The Agent needs access to /dev/net/tun and network administration privileges. Only one Tsubasa inbound is allowed per node. 310 and 312.25 interoperate. Upgrade clients too when moving from rc.3 or 300/301.',
                     )}
                   />
                 )}

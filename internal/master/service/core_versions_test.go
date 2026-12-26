@@ -62,6 +62,7 @@ func TestCoreVersionsLargeResponseAndStaleCache(t *testing.T) {
 func TestTsubasaReleases(t *testing.T) {
 	s := NewCoreService(nil, nil)
 	assets := map[string]string{
+		"v312.25":     "tsubasa-312.25-linux-arm64.tar.gz",
 		"v310.29":     "tsubasa-310.29-linux-arm64.tar.gz",
 		"v301.01":     "tsubasa-301.01-linux-arm64.tar.gz",
 		"v300.04":     "tsubasa-300.04-linux-arm64.tar.gz",
@@ -73,7 +74,7 @@ func TestTsubasaReleases(t *testing.T) {
 		const releases = "/repos/AFK-in-RL/tsubasa/releases"
 		if r.URL.Path == releases {
 			body = `[
-				{"tag_name":"v310.30","draft":true}, {"tag_name":"v310.29"},
+				{"tag_name":"v312.25"}, {"tag_name":"v310.30","draft":true}, {"tag_name":"v310.29"},
 				{"tag_name":"v301.01"}, {"tag_name":"v300.04"},
 				{"tag_name":"v1.0.0-rc.3","prerelease":true},
 				{"tag_name":"v1.0.0-rc.2.5","prerelease":true},
@@ -88,7 +89,7 @@ func TestTsubasaReleases(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	versions, err := s.ListAvailableVersions(t.Context(), proto.CoreTsubasa, true)
-	if err != nil || !slices.Equal(versions, []string{"v310.29", "v301.01", "v300.04", "v1.0.0-rc.3"}) {
+	if err != nil || !slices.Equal(versions, []string{"v312.25", "v310.29", "v301.01", "v300.04", "v1.0.0-rc.3"}) {
 		t.Fatalf("%v: %v", versions, err)
 	}
 	for _, version := range versions {

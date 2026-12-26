@@ -73,7 +73,7 @@ func render(ib proto.InboundSpec) (*serverConfig, error) {
 	return &serverConfig{inbound: ib, settings: s, raw: raw, hash: hex.EncodeToString(sum[:16])}, nil
 }
 
-func (c *serverConfig) args(peersPath string) []string {
+func (c *serverConfig) args(peersPath, version string) []string {
 	s := c.settings
 	ports := strconv.Itoa(c.inbound.Port)
 	if s.PortEnd > c.inbound.Port {
@@ -88,7 +88,24 @@ func (c *serverConfig) args(peersPath string) []string {
 		"-tun-addr", tunAddr, "-peers", peersPath,
 		"-gateway=" + strconv.FormatBool(s.Gateway), "-streams=" + strconv.FormatBool(s.Streams),
 		"-fec=" + strconv.FormatBool(s.FEC), "-harq=" + strconv.FormatBool(s.HARQ && s.FEC),
-		"-obfs=" + strconv.FormatBool(s.Obfs),
+	}
+	if !tsubasa.ParseRelease(version).AutoObfs() {
+		args = append(args, "-obfs="+strconv.FormatBool(s.Obfs))
+	}
+	if s.Idle != "" {
+		args = append(args, "-idle", s.Idle)
+	}
+	if s.Streams && !s.TailRepair {
+		args = append(args, "-tail-repair=false")
+	}
+	if s.FECGen != 0 {
+		args = append(args, "-fec-gen", strconv.Itoa(s.FECGen))
+	}
+	if s.FECMin != 0 {
+		args = append(args, "-fec-min", strconv.Itoa(s.FECMin))
+	}
+	if s.FECTarget != 0 {
+		args = append(args, "-fec-target", strconv.FormatFloat(s.FECTarget, 'g', -1, 64))
 	}
 	if s.MaxRate != "" {
 		args = append(args, "-max-rate", s.MaxRate)

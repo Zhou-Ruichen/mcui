@@ -1,42 +1,15 @@
-import { Form, Input, InputNumber, Switch, Tooltip } from 'antd';
+import { Form, Input, InputNumber, Select, Switch, Tooltip } from 'antd';
 import { QuestionCircleOutlined } from '@ant-design/icons';
 import { useI18n } from './i18n';
+import type { TsubasaRelease } from './tsubasa';
 
-export function tsubasaGeneration(tag = '') {
-  const match = /^v([1-9][0-9]{2,})\.(?:0[1-9]|[1-9][0-9]+)$/.exec(tag);
-  return match ? Number(match[1]) : 0;
-}
-
-// Keep all editable values on load. Filter by the selected node only when
-// building a structured payload, including the form-to-JSON preview.
-export function tsubasaSettings(values: Record<string, unknown> = {}, generation?: number) {
-  const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
-  return {
-    tunAddr: typeof values.tunAddr === 'string' ? values.tunAddr.trim() : '10.9.0.1/24',
-    portEnd: typeof values.portEnd === 'number' ? values.portEnd : 0,
-    gateway: values.gateway !== false,
-    streams: values.streams !== false,
-    fec: values.fec !== false,
-    harq: values.harq !== false,
-    obfs: values.obfs !== false,
-    maxRate: values.streams !== false ? text(values.maxRate) : '',
-    ...(generation === undefined || text(values.reorderHold) ? { reorderHold: text(values.reorderHold) } : {}),
-    ...((generation === undefined || generation >= 300) && {
-      tunAddr6: text(values.tunAddr6),
-      clientToClient: values.clientToClient === true,
-    }),
-    ...((generation === undefined || generation >= 310) && {
-      reorderDepth: typeof values.reorderDepth === 'number' ? values.reorderDepth : 0,
-      connWindow: values.streams !== false ? text(values.connWindow) : '',
-      control: values.control === true,
-    }),
-  };
-}
-
-export default function TsubasaFields({ generation }: { generation: number }) {
+export default function TsubasaFields({ release }: { release: TsubasaRelease }) {
+  const { generation, autoObfs } = release;
   const { tx } = useI18n();
   const streams = Form.useWatch(['tsubasa', 'streams']);
   const fec = Form.useWatch(['tsubasa', 'fec']);
+  const look = Form.useWatch(['tsubasa', 'look']);
+  const quic = autoObfs && look === 'quic';
   return (
     <>
       <div className="mcui-form-grid-2">
@@ -95,12 +68,30 @@ export default function TsubasaFields({ generation }: { generation: number }) {
             <Switch size="small" disabled={fec === false} />
           </Form.Item>
         </div>
-        <div className="mcui-switch-tile">
-          <span className="mcui-switch-tile-label">{tx('混淆 (Obfs)', 'Obfuscation')}</span>
-          <Form.Item name={['tsubasa', 'obfs']} valuePropName="checked">
-            <Switch size="small" />
-          </Form.Item>
-        </div>
+        {!quic && (
+          <div className="mcui-switch-tile">
+            <span className="mcui-switch-tile-label">{autoObfs ? tx('客户端混淆', 'Client obfuscation') : tx('混淆 (Obfs)', 'Obfuscation')}</span>
+            <Form.Item name={['tsubasa', 'obfs']} valuePropName="checked">
+              <Switch size="small" />
+            </Form.Item>
+          </div>
+        )}
+        {streams !== false && (
+          <div className="mcui-switch-tile">
+            <span className="mcui-switch-tile-label">{tx('流尾包修复', 'Stream tail repair')}</span>
+            <Form.Item name={['tsubasa', 'tailRepair']} valuePropName="checked">
+              <Switch size="small" />
+            </Form.Item>
+          </div>
+        )}
+        {autoObfs && streams !== false && (
+          <div className="mcui-switch-tile">
+            <span className="mcui-switch-tile-label">{tx('客户端 UDP 走流', 'UDP over streams')}</span>
+            <Form.Item name={['tsubasa', 'streamsUdp']} valuePropName="checked">
+              <Switch size="small" />
+            </Form.Item>
+          </div>
+        )}
         {generation >= 300 && (
           <div className="mcui-switch-tile">
             <span className="mcui-switch-tile-label">
@@ -129,6 +120,9 @@ export default function TsubasaFields({ generation }: { generation: number }) {
         )}
       </div>
       <div className="mcui-form-grid-2">
+        <Form.Item name={['tsubasa', 'idle']} label={tx('会话空闲超时', 'Session idle timeout')}>
+          <Input placeholder="2m" />
+        </Form.Item>
         <Form.Item name={['tsubasa', 'maxRate']} label={tx('流速率上限', 'Max stream rate')}>
           <Input disabled={streams === false} placeholder={tx('如 100M，留空不限', 'e.g. 100M, blank for no limit')} />
         </Form.Item>
@@ -141,7 +135,7 @@ export default function TsubasaFields({ generation }: { generation: number }) {
               <InputNumber min={0} max={65536} precision={0} style={{ width: '100%' }} />
             </Form.Item>
             <Form.Item name={['tsubasa', 'connWindow']} label={tx('每客户端流窗口', 'Stream window per client')} tooltip={tx('仅流模式生效。整数加 K、M 或 G，范围 256K 至 1024G', 'Streams only. Integer with K, M or G, from 256K to 1024G.')}>
-              <Input disabled={streams === false} placeholder="32M" />
+              <Input disabled={streams === false} placeholder={autoObfs ? tx('自动，最多 64M', 'Auto, up to 64M') : '32M'} />
             </Form.Item>
           </>
         )}
@@ -150,6 +144,54 @@ export default function TsubasaFields({ generation }: { generation: number }) {
             <Input className="mono" placeholder="fd09::1/64" />
           </Form.Item>
         )}
+        {fec !== false && (
+          <>
+            <Form.Item name={['tsubasa', 'fecGen']} label={tx('FEC 每组包数', 'FEC group size')}>
+              <InputNumber min={1} max={1024} precision={0} placeholder="16" style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name={['tsubasa', 'fecMin']} label={tx('FEC 最少修复包数', 'Minimum FEC repairs')}
+              dependencies={[['tsubasa', 'fecGen']]}
+              rules={[({ getFieldValue }) => ({
+                async validator(_, value?: number) {
+                  if (value && value > (getFieldValue(['tsubasa', 'fecGen']) || 16)) {
+                    throw new Error(tx('不能超过每组包数', 'Cannot exceed the group size'));
+                  }
+                },
+              })]}
+            >
+              <InputNumber min={0} max={1024} precision={0} placeholder="0" style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name={['tsubasa', 'fecTarget']} label={tx('FEC 残余丢包率目标', 'FEC residual loss target')}>
+              <InputNumber min={0} max={0.999999} step={0.001} placeholder="0.001" style={{ width: '100%' }} />
+            </Form.Item>
+          </>
+        )}
+      </div>
+      <div className="mcui-form-grid-2">
+        <Form.Item name={['tsubasa', 'paths']} label={tx('客户端路径数', 'Client paths')}>
+          <InputNumber min={1} max={16} precision={0} style={{ width: '100%' }} />
+        </Form.Item>
+        {autoObfs && (
+          <Form.Item name={['tsubasa', 'look']} label={tx('客户端外观', 'Client look')}>
+            <Select options={[
+              { value: '', label: tx('按客户端混淆开关', 'Use client obfuscation switch') },
+              { value: 'quic', label: 'QUIC' },
+            ]} />
+          </Form.Item>
+        )}
+        {quic && (
+          <Form.Item name={['tsubasa', 'lookName']} label={tx('HTTP/3 站点域名', 'HTTP/3 hostname')}
+            extra={tx('内核可能向该站点转发探测流量，请使用已获授权的站点。', 'The core may forward probes to this site. Use an authorized site.')}
+            rules={[{ required: true, whitespace: true, message: tx('请输入域名，不含协议和端口', 'Enter a hostname without scheme or port') }]}
+          >
+            <Input placeholder="www.example.org" />
+          </Form.Item>
+        )}
+      </div>
+      <div style={{ color: 'var(--mcui-text-secondary)', fontSize: 12 }}>
+        {autoObfs && tx('服务端自动识别混淆或 QUIC 外观。', 'The server detects obfuscation or the QUIC look automatically. ')}
+        {release.linkIP && tx('分享链接包含分配的隧道 IPv4。', 'Links include the assigned tunnel IPv4. ')}
+        {tx('修改客户端设置后请重新下载 Yamabiko TOML。', 'Download the Yamabiko TOML again after changing client settings.')}
       </div>
     </>
   );

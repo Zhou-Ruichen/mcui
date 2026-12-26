@@ -25,7 +25,7 @@ func TestServerArgsAndPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := strings.Join(cfg.args("peers.toml"), " ")
+	args := strings.Join(cfg.args("peers.toml", "v1.0.0-rc.3"), " ")
 	for _, want := range []string{"-mode server", "-transport udp", "-listen :15300", "-tun-addr 10.9.0.1/24", "-peers peers.toml", "-gateway=true", "-streams=true", "-fec=true", "-harq=true", "-obfs=true"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("%q missing from %q", want, args)
@@ -57,7 +57,7 @@ ips = ["10.9.0.3"]
 	if err != nil {
 		t.Fatal(err)
 	}
-	args = strings.Join(ranged.args("peers.toml"), " ")
+	args = strings.Join(ranged.args("peers.toml", "v310.34"), " ")
 	for _, want := range []string{"-listen [::]:15300-15363", "-max-rate 1.5G", "-fec=false", "-harq=false", "-obfs=false", "-gateway=false"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("%q missing from %q", want, args)
@@ -71,7 +71,7 @@ func TestGenerationArgsAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := strings.Join(legacy.args("peers"), " ")
+	args := strings.Join(legacy.args("peers", ""), " ")
 	for _, flag := range []string{"-control", "-conn-window", "-reorder-depth", "-client-to-client", "-reorder-hold"} {
 		if strings.Contains(args, flag) {
 			t.Fatalf("default args include %s", flag)
@@ -82,7 +82,7 @@ func TestGenerationArgsAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args = strings.Join(cfg.args("peers"), " ")
+	args = strings.Join(cfg.args("peers", "v310.29"), " ")
 	for _, flag := range []string{"-tun-addr 10.9.0.1/24,fd09::1/64", "-control unix:control.sock", "-conn-window 8M", "-reorder-depth 128", "-client-to-client=true", "-reorder-hold 25ms"} {
 		if !strings.Contains(args, flag) {
 			t.Fatalf("missing %s in %s", flag, args)
@@ -96,6 +96,26 @@ func TestGenerationArgsAndRollback(t *testing.T) {
 		old, err := render(ib)
 		if err != nil || legacy.permits(old) {
 			t.Errorf("unsafe rollback for %s: %v", raw, err)
+		}
+	}
+}
+
+func TestClientAndServerFlags(t *testing.T) {
+	ib := testInbound()
+	ib.Settings = []byte(`{"idle":"3m","tailRepair":false,"fecGen":32,"fecMin":2,"fecTarget":0.002,"paths":4,"streamsUdp":true,"look":"quic","lookName":"www.example.org","obfs":false}`)
+	cfg, err := render(ib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(cfg.args("peers", "v312.25"), " ")
+	for _, want := range []string{"-idle 3m", "-tail-repair=false", "-fec-gen 32", "-fec-min 2", "-fec-target 0.002"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("missing %q in %s", want, args)
+		}
+	}
+	for _, client := range []string{"-obfs", "-look", "example.org", "-paths", "-streams-udp"} {
+		if strings.Contains(args, client) {
+			t.Errorf("client-only flag %q in %s", client, args)
 		}
 	}
 }

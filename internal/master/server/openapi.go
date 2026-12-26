@@ -210,10 +210,10 @@ func buildOpenAPISpec() map[string]any {
 						"protocol":        map[string]any{"type": "string", "description": "Use socks (alias socks5) for authenticated SOCKS5 on xray or sing-box, or tsubasa for the tsubasa core (one UDP inbound per node)."},
 						"settings": map[string]any{
 							"type":        "object",
-							"description": "SOCKS5 uses bound client email/password only, plain TCP, and optional udp (boolean, Xray only, default false). For tsubasa, tunAddr is the server's private IPv4 CIDR; portEnd is inclusive (0 for a single port, 64 ports maximum). maxRate caps streams, e.g. 100M. reorderHold is a duration (40ms). Generation 300+ supports tunAddr6 (ULA CIDR) and clientToClient (boolean). Generation 310+ supports reorderDepth (0..65536), connWindow (e.g. 32M, requires streams) and control (boolean, local Unix socket only). Example shows tsubasa defaults.",
+							"description": "SOCKS5 uses bound client email/password only, plain TCP, and optional udp (boolean, Xray only, default false). For tsubasa, tunAddr is the server's private IPv4 CIDR; portEnd is inclusive (0 for a single port, 64 ports maximum). maxRate caps streams, e.g. 100M. reorderHold is a duration (40ms). Generation 300+ supports tunAddr6 (ULA CIDR) and clientToClient (boolean). Generation 310+ supports reorderDepth (0..65536), connWindow (e.g. 32M, requires streams) and control (boolean, local Unix socket only). idle is a positive duration (2m); tailRepair defaults to true for streams. With fec enabled: fecGen 1..1024 (default 16), fecMin 0..group size, fecTarget between 0 and 1 (exclusive); zero uses defaults. Client paths 1..16. From v312.25 the server auto-detects obfuscation, connWindow defaults to at most 64M, and client profiles support streamsUdp (requires streams) and look=quic (requires obfs=false and HTTP/3 hostname lookName). Example shows tsubasa defaults.",
 							"example": map[string]any{
 								"tunAddr": "10.9.0.1/24", "portEnd": 0, "gateway": true, "streams": true,
-								"fec": true, "harq": true, "obfs": true, "maxRate": "",
+								"fec": true, "harq": true, "obfs": true, "maxRate": "", "tailRepair": true, "paths": 1,
 							},
 						},
 						"streamSettings": map[string]any{"type": "object"},
@@ -651,7 +651,7 @@ func buildOpenAPISpec() map[string]any {
 						queryParam("preview", "integer", "Set to 1 for obj.preview.status and rows with raw, clash, singbox, surge, loon and qx output results or omission reasons"),
 						queryParam("node_suffix", "integer", "Set to 1 to append node names to duplicate inbound remarks"),
 					},
-					respDesc: "obj.rawBase64 includes tsubasa:// links alongside other protocols. For tsubasa, obj.linkItems[].yamabikoConfig is a complete single-node TOML with the client's assigned tun-addr, FEC and obfuscation settings. Clash and sing-box omit tsubasa.",
+					respDesc: "obj.rawBase64 includes tsubasa:// links alongside other protocols. For tsubasa, v310.34+ links include the assigned IPv4 CIDR. obj.linkItems[].yamabikoConfig is the complete single-node TOML including optional IPv6, FEC, paths, streams and client look. Clash and sing-box omit tsubasa.",
 				}),
 			},
 		},

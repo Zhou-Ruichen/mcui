@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,25 +19,40 @@ import (
 
 const MaxClients = 64
 
+// A look name is a DNS hostname, not a URL, IP address or host:port.
+var lookNamePattern = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+
 type Settings struct {
-	TunAddr        string `json:"tunAddr"`
-	PortEnd        int    `json:"portEnd"`
-	Gateway        bool   `json:"gateway"`
-	Streams        bool   `json:"streams"`
-	FEC            bool   `json:"fec"`
-	HARQ           bool   `json:"harq"`
-	Obfs           bool   `json:"obfs"`
-	MaxRate        string `json:"maxRate"`
-	ReorderHold    string `json:"reorderHold,omitempty"`
-	TunAddr6       string `json:"tunAddr6,omitempty"`
-	ClientToClient bool   `json:"clientToClient,omitempty"`
-	ReorderDepth   int    `json:"reorderDepth,omitempty"`
-	ConnWindow     string `json:"connWindow,omitempty"`
-	Control        bool   `json:"control,omitempty"`
+	TunAddr        string  `json:"tunAddr"`
+	PortEnd        int     `json:"portEnd"`
+	Gateway        bool    `json:"gateway"`
+	Streams        bool    `json:"streams"`
+	FEC            bool    `json:"fec"`
+	HARQ           bool    `json:"harq"`
+	Obfs           bool    `json:"obfs"`
+	MaxRate        string  `json:"maxRate"`
+	ReorderHold    string  `json:"reorderHold,omitempty"`
+	TunAddr6       string  `json:"tunAddr6,omitempty"`
+	ClientToClient bool    `json:"clientToClient,omitempty"`
+	ReorderDepth   int     `json:"reorderDepth,omitempty"`
+	ConnWindow     string  `json:"connWindow,omitempty"`
+	Control        bool    `json:"control,omitempty"`
+	Idle           string  `json:"idle,omitempty"`
+	TailRepair     bool    `json:"tailRepair"`
+	FECGen         int     `json:"fecGen,omitempty"`
+	FECMin         int     `json:"fecMin,omitempty"`
+	FECTarget      float64 `json:"fecTarget,omitempty"`
+	Paths          int     `json:"paths,omitempty"`
+	StreamsUDP     bool    `json:"streamsUdp,omitempty"`
+	Look           string  `json:"look,omitempty"`
+	LookName       string  `json:"lookName,omitempty"`
 }
 
 func Parse(raw []byte) (Settings, error) {
-	s := Settings{TunAddr: "10.9.0.1/24", Gateway: true, Streams: true, FEC: true, HARQ: true, Obfs: true}
+	s := Settings{
+		TunAddr: "10.9.0.1/24", Gateway: true, Streams: true, TailRepair: true,
+		FEC: true, HARQ: true, Obfs: true, Paths: 1,
+	}
 	if raw = bytes.TrimSpace(raw); len(raw) != 0 {
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.DisallowUnknownFields()
@@ -65,6 +81,38 @@ func Parse(raw []byte) (Settings, error) {
 		if err != nil || !p6.Addr().Is6() || p6.Addr().Is4In6() || !p6.Addr().IsPrivate() || p6.Bits() < 64 || p6.Bits() > 120 || p6.Addr() == p6.Masked().Addr() {
 			return Settings{}, errors.New("Tsubasa tunAddr6 must be a unique-local IPv6 host with a /64 to /120 prefix, e.g. fd09::1/64")
 		}
+	}
+	s.Idle = strings.TrimSpace(s.Idle)
+	if s.Idle != "" {
+		idle, err := time.ParseDuration(s.Idle)
+		if err != nil || idle <= 0 {
+			return Settings{}, errors.New("Tsubasa idle must be a positive duration, e.g. 2m")
+		}
+	}
+	if s.FECGen < 0 || s.FECGen > 1024 || s.FECMin < 0 || s.FECMin > s.FECGroupSize() || s.FECTarget < 0 || s.FECTarget >= 1 {
+		return Settings{}, errors.New("Tsubasa requires fecGen 1..1024 (0 defaults to 16), fecMin 0..group size and fecTarget in [0,1)")
+	}
+	if !s.FEC && (s.FECGen != 0 || s.FECMin != 0 || s.FECTarget != 0) {
+		return Settings{}, errors.New("Tsubasa fecGen, fecMin and fecTarget require fec")
+	}
+	if s.Paths < 1 || s.Paths > 16 {
+		return Settings{}, errors.New("Tsubasa paths must be 1..16")
+	}
+	if s.StreamsUDP && !s.Streams {
+		return Settings{}, errors.New("Tsubasa streamsUdp requires streams")
+	}
+	s.LookName = strings.TrimSpace(s.LookName)
+	switch s.Look {
+	case "":
+		if s.LookName != "" {
+			return Settings{}, errors.New("Tsubasa lookName requires look=quic")
+		}
+	case "quic":
+		if s.Obfs || len(s.LookName) > 253 || !lookNamePattern.MatchString(s.LookName) {
+			return Settings{}, errors.New("Tsubasa look=quic requires obfs=false and an HTTP/3 hostname in lookName")
+		}
+	default:
+		return Settings{}, errors.New("Tsubasa look must be empty or quic")
 	}
 	s.ReorderHold = strings.TrimSpace(s.ReorderHold)
 	if s.ReorderHold != "" {
@@ -112,15 +160,28 @@ func Parse(raw []byte) (Settings, error) {
 	return s, nil
 }
 
+func (s Settings) FECGroupSize() int {
+	if s.FECGen == 0 {
+		return 16
+	}
+	return s.FECGen
+}
+
 // ValidateVersion uses the installed binary, never the desired or latest release.
 // Unknown versions can use only the legacy settings.
 func (s Settings) ValidateVersion(tag string) error {
-	generation := Generation(tag)
+	release := ParseRelease(tag)
+	generation := release.Generation
 	if generation < 300 && (s.TunAddr6 != "" || s.ClientToClient) {
 		return fmt.Errorf("Tsubasa tunAddr6 and clientToClient require generation 300 or later (target %q)", tag)
 	}
 	if generation < 310 && (s.ReorderDepth != 0 || s.ConnWindow != "" || s.Control) {
 		return fmt.Errorf("Tsubasa reorderDepth, connWindow and control require generation 310 or later (target %q)", tag)
+	}
+	// Older servers cannot auto-detect a client's QUIC look and do not
+	// repair UDP datagrams on streams. Keep these profile options opt-in.
+	if !release.AutoObfs() && (s.Look != "" || s.StreamsUDP) {
+		return fmt.Errorf("Tsubasa client look and streamsUdp require v312.25 or later (target %q)", tag)
 	}
 	return nil
 }

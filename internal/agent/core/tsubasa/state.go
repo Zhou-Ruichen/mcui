@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/hurried9326/mcui/internal/agent/core"
 	"github.com/hurried9326/mcui/pkg/proto"
@@ -152,6 +153,16 @@ func (d *Driver) ApplyState(ctx context.Context, spec proto.DesiredCoreSpec) (pr
 		return result, d.failLocked(err)
 	}
 	defer os.Remove(staged)
+	// Client profile changes (e.g. paths, or obfs on v312.25+) need a fresh
+	// snapshot for version checks but must not disconnect active sessions.
+	if wasRunning && old != nil && slices.Equal(cfg.inbound.Users, old.inbound.Users) &&
+		slices.Equal(cfg.args("", d.version), old.args("", d.version)) {
+		if err := os.Rename(staged, d.lkg()); err != nil {
+			return result, d.failLocked(err)
+		}
+		d.hash, d.errorMsg = cfg.hash, ""
+		return proto.ApplyStateResponse{Applied: true, HotApplied: true, ConfigHash: d.hash}, nil
+	}
 	d.stopLocked()
 	if err = d.launchLocked(ctx, cfg); err == nil {
 		err = os.Rename(staged, d.lkg())

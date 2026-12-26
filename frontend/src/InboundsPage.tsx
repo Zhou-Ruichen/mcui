@@ -71,7 +71,8 @@ import {
 import { tr, useI18n } from './i18n';
 import InboundHostRulesDrawer from './InboundHostRulesDrawer';
 import InboundRealityWatchModal from './InboundRealityWatchModal';
-import TsubasaFields, { tsubasaGeneration, tsubasaSettings } from './TsubasaFields';
+import TsubasaFields from './TsubasaFields';
+import { tsubasaForm, tsubasaRelease, tsubasaSettings, type TsubasaRelease } from './tsubasa';
 
 function showInboundSyncResult(result: ConfigSyncResult, savedMessage: string, pendingMessage: string) {
   if (result.syncStatus === 'pending') {
@@ -93,7 +94,7 @@ interface InboundFormValues {
   enable: boolean;
   network: TransportType;
   security: SecurityType;
-  tsubasa?: ReturnType<typeof tsubasaSettings>;
+  tsubasa?: ReturnType<typeof tsubasaForm>;
   mieruPortRange?: string;
   mieruProfile?: MieruProfile;
   mieruMtu?: number;
@@ -282,10 +283,10 @@ function mieruTrafficPresetForInbound(inbound: InboundItem): MieruProfile {
 function buildStructuredPayloads(
   v: Partial<InboundFormValues>,
   coreMeta: CoreDescriptor,
-  generation: number,
+  release: TsubasaRelease,
 ): { settings: Record<string, unknown>; streamSettings: Record<string, unknown> } {
   if (v.protocol === 'tsubasa') {
-    return { settings: tsubasaSettings(v.tsubasa, generation), streamSettings: { network: 'udp', security: 'none' } };
+    return { settings: tsubasaSettings(v.tsubasa, release), streamSettings: { network: 'udp', security: 'none' } };
   }
   const settings: Record<string, unknown> = {};
   if (v.protocol === 'vless') {
@@ -488,7 +489,7 @@ function extractFormFieldsFromPayloads(
         : '';
   return {
     network: (stream.network || 'tcp').toLowerCase(),
-    tsubasa: tsubasaSettings(settings),
+    tsubasa: tsubasaForm(settings),
     mieruProfile: ['iplc', 'balanced', 'stealth', 'custom'].includes(settings.profile)
       ? settings.profile
       : inferMieruProfile({
@@ -685,7 +686,7 @@ export default function InboundsPage() {
   const activeCoreType: CoreType =
     watchedCoreType || availableCoresForNode[0]?.coreType || editing?.coreType || 'xray';
   const currentCoreSlot = availableCoresForNode.find((c) => c.coreType === activeCoreType);
-  const tsubasaGen = tsubasaGeneration(currentCoreSlot?.installedVersion);
+  const tsubasaVersion = tsubasaRelease(currentCoreSlot?.installedVersion);
   const coreMeta = useMemo(() => getCoreDescriptor(activeCoreType), [activeCoreType]);
   const supportsStructured = coreMeta.features.structuredProtocols.includes(protocol);
   const protocolMeta = coreMeta.protocols.find((p) => p.value === protocol);
@@ -961,7 +962,7 @@ export default function InboundsPage() {
       syncMieruDefaultsFromNode(Number(form.getFieldValue('nodeId') || 0));
     }
     if (!coreMeta.features.structuredProtocols.includes(nextProto)) {
-      const { settings, streamSettings } = buildStructuredPayloads(form.getFieldsValue(), coreMeta, tsubasaGen);
+      const { settings, streamSettings } = buildStructuredPayloads(form.getFieldsValue(), coreMeta, tsubasaVersion);
       form.setFieldsValue({
         rawSettingsJson: form.getFieldValue('rawSettingsJson') || JSON.stringify(settings, null, 2),
         rawStreamSettingsJson:
@@ -1001,7 +1002,7 @@ export default function InboundsPage() {
   const handleConfigModeChange = (nextMode: 'form' | 'json') => {
     if (nextMode === effectiveMode) return;
     if (nextMode === 'json') {
-      const { settings, streamSettings } = buildStructuredPayloads(form.getFieldsValue(), coreMeta, tsubasaGen);
+      const { settings, streamSettings } = buildStructuredPayloads(form.getFieldsValue(), coreMeta, tsubasaVersion);
       form.setFieldsValue({
         rawSettingsJson: JSON.stringify(settings, null, 2),
         rawStreamSettingsJson: JSON.stringify(streamSettings, null, 2),
@@ -1043,7 +1044,7 @@ export default function InboundsPage() {
           throw new Error(tx('Settings 或 StreamSettings JSON 格式无效', 'Invalid Settings or StreamSettings JSON'));
         }
       } else {
-        const built = buildStructuredPayloads(v, meta, tsubasaGen);
+        const built = buildStructuredPayloads(v, meta, tsubasaVersion);
         settings = built.settings;
         streamSettings = built.streamSettings;
       }
@@ -1276,7 +1277,7 @@ export default function InboundsPage() {
       enable: true,
       network: defaultNet,
       security: defaultSec,
-      tsubasa: tsubasaSettings(),
+      tsubasa: tsubasaForm(),
       hy2ObfsType: 'none',
       tuicCongestionControl: 'bbr',
       tuicUdpRelayMode: 'native',
@@ -2208,7 +2209,7 @@ export default function InboundsPage() {
           ) : (
             <Space orientation="vertical" size={12} style={{ width: '100%' }}>
               {protocol === 'tsubasa' ? (
-                <TsubasaFields generation={tsubasaGen} />
+                <TsubasaFields release={tsubasaVersion} />
               ) : protocol === 'mieru' ? (
                 <>
                   <Form.Item

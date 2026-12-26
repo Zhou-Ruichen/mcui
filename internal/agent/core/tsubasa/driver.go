@@ -216,7 +216,7 @@ func (d *Driver) launchLocked(ctx context.Context, cfg *serverConfig) error {
 		defer peerFile.Close()
 		peers = "/proc/self/fd/3"
 	}
-	cmd := exec.Command(d.bin(), cfg.args(peers)...)
+	cmd := exec.Command(d.bin(), cfg.args(peers, d.version)...)
 	if peerFile != nil {
 		cmd.ExtraFiles = []*os.File{peerFile}
 	}

@@ -28,6 +28,8 @@ func TestRealTsubasa(t *testing.T) {
 	}
 	settings := json.RawMessage(`{"gateway":false,"portEnd":15301,"maxRate":"100M","reorderHold":"35ms"}`)
 	switch gen := tsubasa.Generation(version); {
+	case tsubasa.ParseRelease(version).AutoObfs():
+		settings = json.RawMessage(`{"gateway":false,"portEnd":15301,"tunAddr6":"fd09::1/64","clientToClient":true,"reorderHold":"35ms","reorderDepth":128,"connWindow":"8M","control":true,"idle":"3m","tailRepair":false,"fecGen":32,"fecMin":2,"fecTarget":0.002,"paths":4,"streamsUdp":true,"look":"quic","lookName":"www.example.org","obfs":false}`)
 	case gen >= 310:
 		settings = json.RawMessage(`{"gateway":false,"portEnd":15301,"tunAddr6":"fd09::1/64","clientToClient":true,"reorderHold":"35ms","reorderDepth":128,"connWindow":"8M","control":true}`)
 	case gen >= 300:
@@ -82,6 +84,20 @@ func TestRealTsubasa(t *testing.T) {
 		t.Fatal(err, d.RecentLogs(10))
 	}
 	checkRunning(d)
+	if tsubasa.ParseRelease(version).AutoObfs() {
+		profile, err := tsubasa.Parse(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile.Paths = 8
+		spec.Inbounds[0].Settings, err = json.Marshal(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result, err := d.ApplyState(ctx, spec); err != nil || !result.HotApplied {
+			t.Fatalf("client-only change restarted the server: %+v, %v", result, err)
+		}
+	}
 	if err := d.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -268,9 +268,9 @@ Xray 与 sing-box 出站列表均内置 **节点侧出站连通性与延迟测�
 
 ### Tsubasa 多用户隧道
 
-1. **安装**：先更新 Master 和节点 Agent，再从节点内核插槽安装 [Tsubasa](https://github.com/AFK-in-RL/tsubasa/releases)（Linux amd64/arm64，支持 `v1.0.0-rc.3` 起的 RC、正式版及 `v300.04`、`v310.29` 等「代号.构建号」版本）。**310 系列使用协议 v2，与 rc.3、300.x、301.01 不互通，需同步升级客户端和服务端。** Agent 校验官方归档的 SHA-256，只提取 `tsubasa-tun` 并执行 `-version`。内核按需独立下载，不随 MCUI 分发；上游使用 [PolyForm Noncommercial](https://github.com/AFK-in-RL/tsubasa/blob/main/LICENSE)。
+1. **安装**：先更新 Master 和节点 Agent，再从节点内核插槽安装 [Tsubasa](https://github.com/AFK-in-RL/tsubasa/releases)（Linux amd64/arm64，支持 `v1.0.0-rc.3` 起的 RC、正式版及 `v300.04`、`v310.34`、[v312.25](https://github.com/AFK-in-RL/tsubasa/releases/tag/v312.25) 等「代号.构建号」版本）。**310 与 312.25 同属协议 v2，可互通；从 rc.3、300.x、301.01 升级需同步更新客户端和服务端。** 两端均更新至 312.25 才能充分利用新的多路径调度和 UDP 流修复。 Agent 校验官方归档的 SHA-256，只提取 `tsubasa-tun` 并执行 `-version`。内核按需独立下载，不随 MCUI 分发；上游使用 [PolyForm Noncommercial](https://github.com/AFK-in-RL/tsubasa/blob/main/LICENSE)。
 2. **准备节点**：需要 `/dev/net/tun`、网络管理权限和 `ip`。默认开启的网关模式会配置 IPv4 转发与 NAT，需要 `sysctl` 和 `iptables` 或 `nft`，正常停止时由内核回收。选用与节点、容器和客户端局域网不重叠的私有网段，并放行监听的 UDP 端口。
-3. **创建入站**：选择 Tsubasa，填写监听地址及起始端口（如 `15300`）。每节点最多一个 Tsubasa 入站，包括已禁用的入站。管理的是 `tsubasa-tun -mode server`，不是向固定上游转发的 `tsubasa-server` 或中继。表单对应的 `settings` 示例：
+3. **创建入站**：选择 Tsubasa，填写监听地址及起始端口（如 `15300`）。每节点最多一个 Tsubasa 入站，包括已禁用的入站。管理的是 `tsubasa-tun -mode server -transport udp`，通过 `-peers` 自动启用多用户模式，不使用共享密码。面板不配置 Fake-TCP、自动传输、中继或已移除的 TCP/TLS 监听。表单对应的 `settings` 示例：
 
    ```json
    {
@@ -290,19 +290,26 @@ Xray 与 sing-box 出站列表均内置 **节点侧出站连通性与延迟测�
 
    | 可用版本 | 附加字段 | 含义与默认值 |
    | --- | --- | --- |
+   | rc.3 起 | `idle`、`tailRepair` | 服务端空闲超时为正时长，留空默认 `2m`；流尾包预修复默认开启，仅 `streams` 开启时有效。 |
+   | rc.3 起 | `fecGen`、`fecMin`、`fecTarget` | FEC 开启时可调，同时写入服务端和客户端 TOML。每组 1–1024 个包（默认 16），最少修复包数 0 至每组包数（默认 0）；残余丢包率大于 0 且小于 1（如 `0.001`）。留空或填 `0` 使用默认值。 |
+   | rc.3 起 | `paths` | 客户端 UDP 路径数 1–16，默认 1，只写入 Yamabiko TOML。不是监听端口数量。 |
    | rc.3 及后续版本 | `reorderHold` | 等待缺失数据包的时长，如 `25ms`；留空或 `0` 使用内核默认值 `40ms`。 |
-   | 300、301、310 及后续版本 | `tunAddr6` | 可选的 IPv6 ULA 主机地址，如 `fd09::1/64`（前缀 `/64` 至 `/120`）。保留 `tunAddr` 的 IPv4 配置，不要将两个地址写在同一字段。启用网关时节点还需具备 IPv6 转发和 NAT 能力。 |
+   | 300 起 | `tunAddr6` | 可选的 IPv6 ULA 主机地址，如 `fd09::1/64`（前缀 `/64` 至 `/120`）。保留 `tunAddr` 的 IPv4 配置，不要将两个地址写在同一字段。启用网关时节点还需具备 IPv6 转发和 NAT 能力。 |
    | 300 起 | `clientToClient` | 默认 `false`，开启后允许同一入站的客户端互访。rc.3 没有此开关，勿依赖旧版网关隔离客户端。 |
    | 310 起 | `reorderDepth` | 乱序缓冲包数 `0–65536`，`0` 使用内核默认值 `256`。 |
-   | 310 起 | `connWindow` | 仅 `streams` 开启时可用；每客户端共享接收窗口，整数加 `K`、`M` 或 `G`，范围 `256K–1024G`，留空使用 `32M`。这是容量而非速率。 |
+   | 310 起 | `connWindow` | 仅 `streams` 开启时可用；每客户端共享接收窗口，整数加 `K`、`M` 或 `G`，范围 `256K–1024G`，留空时 310 使用 `32M`，v312.25 起默认 `64M` 或服务端内存预算的四分之一，取较小值。这是容量而非速率。 |
    | 310 起 | `control` | 布尔值，默认关闭。开启仅在 Agent 数据目录 `cores/tsubasa/control.sock` 提供本地控制 API，不监听 TCP，不接受自定义路径。接口没有独立认证，请限制目录访问。 |
+   | v312.25 起 | `obfs`、`look`、`lookName` | 服务端自动识别，不再传 `-obfs` 或 `-look`。`obfs` 只控制导出的客户端，默认开启；旧版仍控制两端。选择 `look: "quic"` 时必须设 `obfs: false`，并用 `lookName` 指定支持 HTTP/3 的域名（不含协议、IP、端口或路径）。未指定服务端站点时，上游可能将外部探测流量转给该域名的 UDP 443 端口，请选用获授权的站点。 |
+   | v312.25 起 | `streamsUdp` | 默认关闭，须启用 `streams`。在客户端 TOML 写入 `[streams] udp = true`，让 UDP 数据报通过流传输。旧版缺少对应的丢包修复，面板不提供此选项。 |
+
+   例如，在上面的基础配置中加入 `"paths": 4, "streamsUdp": true`，即可为 v312.25 节点生成使用四条路径、开启 UDP 走流的客户端 TOML。仅修改客户端选项不会断开正在运行的服务端，已下载的配置需重新导入。
 
 4. **绑定用户**：同一入站必须使用不同密码。Master 将独立 IPv4 保存在 `ClientInbound.tunnel_ip`，客户端 API 的 `tunnelIps` 按入站 ID 返回。地址池排除网络地址、广播地址和服务端地址，最多绑定 64 人；禁用、到期不释放地址，解绑或删除才释放。修改网段会重新分配不再有效的地址，容量不足则拒绝保存。克隆并复制客户端时保留地址。
-5. **客户端连接**：在「客户端 → 分享」下载 `yamabiko.toml`，用 [Yamabiko](https://github.com/AFK-in-RL/yamabiko) 导入或运行 `yamabiko -config yamabiko.toml`。订阅页也可复制完整 TOML。`tsubasa://` 和 Base64 订阅只描述节点，不能指定每个节点的 `tun-addr`、FEC 等本地设置；切换网段或绑定后应重新下载。端口范围导出起始端口，可由 Host 规则覆盖。Clash 与 sing-box 导出跳过 Tsubasa。
+5. **客户端连接**：在「客户端 → 分享」下载 `yamabiko.toml`，用 [Yamabiko](https://github.com/AFK-in-RL/yamabiko) 导入或运行 `yamabiko -config yamabiko.toml`。订阅页也可复制完整 TOML。v310.34 起，`tsubasa://` 和 Base64 订阅通过 `ip` 携带绑定的 IPv4 CIDR，可用单条链接初始化。Yamabiko 312.25 的 `-init` 只取第一条带地址的链接，且不会为 IPv6 自动开启隧道路由，因此双栈链接也只带 IPv4。双栈、FEC、路径数和流参数请使用完整 TOML；更换网段或绑定后应重新下载。端口范围导出起始端口，可由 Host 规则覆盖。Clash 与 sing-box 导出跳过 Tsubasa。
 
 启用 `tunAddr6` 后，按固定 IPv4 租约在地址池中的位置分配 IPv6，排除网段首地址和服务端地址；其他用户上下线不会改变该分配。Agent 将两个地址同时写入 `peers`，Yamabiko TOML 包含双栈 `tun-addr` 和 `[route]` 下的 `ipv6 = "tunnel"`。更改地址配置后需重新下载 TOML 并使用支持双栈且协议匹配的客户端。
 
-没有活跃用户时内核停止，旧配置不可恢复。活跃用户或配置变化会重启这个实例并短暂断开连接；配置未变化则不重启。310 的可选本地控制接口可查询 `/v1/users` 和 `/v1/flows`；`POST /v1/reload` 只会重读当前进程持有的已验证客户端快照，不会从面板获取新配置。MCUI 不对 Tsubasa 流量计费；账号到期、禁用或其他内核计量已达全局配额仍会撤销访问。
+没有活跃用户时内核停止，旧配置不可恢复。活跃用户或服务端配置变化会重启这个实例并短暂断开连接；配置未变化则不重启。310 起的可选本地控制接口可查询 `/v1/users` 和 `/v1/flows`；`POST /v1/reload` 只会重读当前进程持有的已验证客户端快照，不会从面板获取新配置。MCUI 不对 Tsubasa 流量计费；账号到期、禁用或其他内核计量已达全局配额仍会撤销访问。
 
 ---
 
@@ -758,7 +765,7 @@ docker build --build-arg GO_VERSION=1.26.12 --build-arg AGENT_VERSION=vX.Y.Z -t 
    MCUI_TEST_MITA_BINARY=/path/to/mita MCUI_TEST_MIERU_BINARY=/path/to/mieru go test ./internal/agent/core/mita -run TestApplyStateWithRealMita -v
    ```
 
-4. **真实 Tsubasa 驱动测试**（Linux root，TUN 可用）：准备对应架构的官方归档，导出 `MCUI_TEST_TSUBASA_VERSION` 为完整标签（默认 `v1.0.0-rc.3`，也可用 `v300.04`、`v310.29`），`MCUI_TEST_TSUBASA_ARCHIVE` 为绝对路径、`MCUI_TEST_TSUBASA_SHA256` 为发布页的 64 位十六进制校验值。使用独立网络命名空间，不开启网关，验证安装、双端口监听、LKG 恢复及用户撤回。300 起测试双栈和互访配置；310 起另测乱序深度、连接窗口和本地控制接口重载：
+4. **真实 Tsubasa 驱动测试**（Linux root，TUN 可用）：准备对应架构的官方归档，导出 `MCUI_TEST_TSUBASA_VERSION` 为完整标签（默认 `v1.0.0-rc.3`，也可用 `v300.04`、`v310.29`、`v312.25`），`MCUI_TEST_TSUBASA_ARCHIVE` 为绝对路径、`MCUI_TEST_TSUBASA_SHA256` 为发布页的 64 位十六进制校验值。使用独立网络命名空间，不开启网关，验证安装、双端口监听、LKG 恢复及用户撤回。300 起测试双栈和互访配置；310 起另测乱序深度、连接窗口和本地控制接口重载；v312.25 起另测 FEC 参数、空闲超时、流尾包修复开关和仅更改客户端路径数时的无重启更新：
 
    ```bash
    go test -c -o /tmp/mcui-tsubasa.test ./internal/agent/core/tsubasa

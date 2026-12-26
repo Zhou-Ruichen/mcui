@@ -241,8 +241,8 @@ export default function SubscriptionModal({ client, subscriptionURL, onClose }: 
                 <span>{tx(`显示 ${matchingLinks.length} / ${links.length} 条`, `Showing ${matchingLinks.length} / ${links.length}`)}</span>
               </div>}
               {matchingLinks.some(item => item.yamabikoConfig) && (
-                <Alert type="info" showIcon title={tx('首次使用请下载 Yamabiko TOML。tsubasa:// 不含隧道地址和 FEC 设置。',
-                  'Download Yamabiko TOML for first use. tsubasa:// omits tunnel addresses and FEC settings.')} />
+                <Alert type="info" showIcon title={tx('首次使用请下载 Yamabiko TOML。分享链接不含 FEC、路径数和流设置。',
+                  'Download Yamabiko TOML for first use. Links omit FEC, path count and stream settings.')} />
               )}
               <PagedRows key={linkQuery} rows={matchingLinks} render={(item, i) => <NodeLink key={`${item.inboundId}-${i}`} item={item} />} />
             </div>
